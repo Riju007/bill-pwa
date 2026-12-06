@@ -48,7 +48,7 @@ export async function handleItems(request: Request, env: Env): Promise<Response 
     const pageCount = Math.max(1, Math.ceil(total / pageSize));
     const page = Math.min(Number(pageParam), pageCount);
     const { results } = await env.DB
-        .prepare(`SELECT ${itemFields} ${itemJoin}${filter} ORDER BY bi.id DESC LIMIT ? OFFSET ?`)
+        .prepare(`SELECT ${itemFields} ${itemJoin}${filter} ORDER BY b.created_at DESC, bi.id DESC LIMIT ? OFFSET ?`)
         .bind(...filterValues, pageSize, (page - 1) * pageSize)
         .all();
 

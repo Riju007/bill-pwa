@@ -1,8 +1,24 @@
 import { json, readJson } from "../http";
-import { parseProduct } from "../validation";
+import { parseBulkDeleteIds, parseProduct } from "../validation";
 
 export async function handleProducts(request: Request, env: Env): Promise<Response | null> {
     const url = new URL(request.url);
+    if (url.pathname === "/api/products/bulk-delete") {
+        if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
+        const body = await readJson(request);
+        if (!body.ok) return json({ error: body.error }, 400);
+        const parsed = parseBulkDeleteIds(body.value);
+        if (!parsed.ok) return json({ error: parsed.error }, 400);
+        const ids = parsed.value;
+        const placeholders = ids.map(() => "?").join(", ");
+        const [, deleteResult] = await env.DB.batch([
+            env.DB.prepare(`UPDATE bill_items SET product_id = NULL WHERE product_id IN (${placeholders})`).bind(...ids),
+            env.DB.prepare(`DELETE FROM products WHERE id IN (${placeholders})`).bind(...ids),
+        ]);
+        const deletedCount = Number(deleteResult.meta.changes ?? 0);
+        if (deletedCount === 0) return json({ error: "No matching products found" }, 404);
+        return json({ deletedCount });
+    }
     const productMatch = /^\/api\/products\/(\d+)$/.exec(url.pathname);
     if (productMatch) {
         const productId = Number(productMatch[1]);
@@ -12,7 +28,7 @@ export async function handleProducts(request: Request, env: Env): Promise<Respon
 
         if (request.method === "GET") {
             const product = await env.DB
-                .prepare("SELECT id, code, name, amount, slug FROM products WHERE id = ?")
+                .prepare("SELECT id, code, name, amount, slug, created_at AS createdAt FROM products WHERE id = ?")
                 .bind(productId)
                 .all();
             return product.results[0]
@@ -63,35 +79,33 @@ export async function handleProducts(request: Request, env: Env): Promise<Respon
 
         if (request.method === "GET") {
             const q = url.searchParams.get("q")?.trim();
-            const base = "SELECT id, code, name, amount, slug FROM products";
-            const pageParam = url.searchParams.get("page");
-            if (pageParam !== null) {
-                if (!/^[1-9]\d*$/.test(pageParam) || !Number.isSafeInteger(Number(pageParam))) {
-                    return json({ error: "page must be a positive integer" }, 400);
-                }
-                const pageSize = 10;
-                const filter = q ? " WHERE code = ? OR name LIKE ? OR slug LIKE ?" : "";
-                const filterValues = q ? [q, `%${q}%`, `%${q}%`] : [];
-                const count = await env.DB
-                    .prepare(`SELECT COUNT(*) AS total FROM products${filter}`)
+            const base = "SELECT id, code, name, amount, slug, created_at AS createdAt FROM products";
+            const filter = q ? " WHERE code = ? OR name LIKE ? OR slug LIKE ?" : "";
+            const filterValues = q ? [q, `%${q}%`, `%${q}%`] : [];
+            if (url.searchParams.get("all") === "true") {
+                const { results } = await env.DB
+                    .prepare(`${base}${filter} ORDER BY created_at DESC, id DESC LIMIT 100`)
                     .bind(...filterValues)
                     .all();
-                const total = Number(count.results[0]?.total ?? 0);
-                const pageCount = Math.max(1, Math.ceil(total / pageSize));
-                const page = Math.min(Number(pageParam), pageCount);
-                const { results } = await env.DB
-                    .prepare(`${base}${filter} ORDER BY id DESC LIMIT ? OFFSET ?`)
-                    .bind(...filterValues, pageSize, (page - 1) * pageSize)
-                    .all();
-                return json({ items: results, page, pageSize, total, pageCount });
+                return json(results);
             }
-            const stmt = q
-                ? env.DB
-                    .prepare(`${base} WHERE code = ? OR name LIKE ? OR slug LIKE ? ORDER BY id DESC LIMIT 100`)
-                    .bind(q, `%${q}%`, `%${q}%`)
-                : env.DB.prepare(`${base} ORDER BY id DESC LIMIT 100`);
-            const { results } = await stmt.all();
-            return json(results);
+            const pageParam = url.searchParams.get("page") ?? "1";
+            if (!/^[1-9]\d*$/.test(pageParam) || !Number.isSafeInteger(Number(pageParam))) {
+                return json({ error: "page must be a positive integer" }, 400);
+            }
+            const pageSize = 10;
+            const count = await env.DB
+                .prepare(`SELECT COUNT(*) AS total FROM products${filter}`)
+                .bind(...filterValues)
+                .all();
+            const total = Number(count.results[0]?.total ?? 0);
+            const pageCount = Math.max(1, Math.ceil(total / pageSize));
+            const page = Math.min(Number(pageParam), pageCount);
+            const { results } = await env.DB
+                .prepare(`${base}${filter} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`)
+                .bind(...filterValues, pageSize, (page - 1) * pageSize)
+                .all();
+            return json({ items: results, page, pageSize, total, pageCount });
         }
 
         return json({ error: "Method not allowed" }, 405);

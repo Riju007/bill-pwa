@@ -1,47 +1,52 @@
 <section class="page" id="page-customers" aria-labelledby="customers-title">
-                    <div class="page-heading">
-                        <div>
-                            <p class="eyebrow">Directory</p>
-                            <h1 id="customers-title">Customers</h1>
-                        </div>
-                        <div class="list-toolbar directory-toolbar">
-                            <label class="search-box">
-                                <input class="form-control" id="customer-search" type="search" placeholder="Search customers…" aria-label="Search customers">
-                            </label>
-                            <button class="button primary btn" id="new-customer-button" type="button">
-                                <i class="bi bi-person-plus" aria-hidden="true"></i>
-                                New customer
-                            </button>
-                        </div>
-                    </div>
-                    <p class="operation-feedback" id="customer-feedback" role="status" aria-live="polite"></p>
-                    <section class="panel" aria-label="Customer list">
-                        <div class="panel-header">
-                            <h2>Customer directory</h2>
-                            <span class="field-hint" id="customer-count" role="status" aria-live="polite"></span>
-                        </div>
-                        <div class="table-wrap">
-                            <table class="customer-table">
-                                <thead>
-                                    <tr>
-                                        <th>Name</th>
-                                        <th>Customer code</th>
-                                        <th>Mobile</th>
-                                        <th>Address</th>
-                                        <th>Actions</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="customer-list">
-                                    <tr><td class="empty-state loading" colspan="5">Loading customers…</td></tr>
-                                </tbody>
-                            </table>
-                        </div>
-                        <div class="table-pagination" id="customer-pagination" aria-label="Customer list pagination" hidden>
-                            <span id="customer-page-status" role="status" aria-live="polite"></span>
-                            <div>
-                                <button class="button secondary btn" id="customer-previous-page" type="button" aria-label="Previous customer page">Previous</button>
-                                <button class="button secondary btn" id="customer-next-page" type="button" aria-label="Next customer page">Next</button>
-                            </div>
-                        </div>
-                    </section>
-                </section>
+    <div class="page-heading">
+        <div>
+            <p class="eyebrow">Directory</p>
+            <h1 id="customers-title">Customers</h1>
+        </div>
+        <div class="list-toolbar directory-toolbar">
+            <label class="search-box">
+                <input class="form-control" id="customer-search" type="search" placeholder="Search customers…"
+                    aria-label="Search customers">
+            </label>
+            <button class="button primary btn" id="new-customer-button" type="button">
+                <i class="bi bi-person-plus" aria-hidden="true"></i>
+                New customer
+            </button>
+        </div>
+    </div>
+    <p class="operation-feedback" id="customer-feedback" role="status" aria-live="polite"></p>
+    <section class="panel" aria-label="Customer list">
+        <div class="panel-header">
+            <h2>Customer directory</h2>
+            <span class="field-hint" id="customer-count" role="status" aria-live="polite"></span>
+        </div>
+        <div class="table-wrap">
+            <table class="customer-table">
+                <thead>
+                    <tr>
+                        <th>Name</th>
+                        <th>Customer code</th>
+                        <th>Mobile</th>
+                        <th>Address</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="customer-list">
+                    <tr>
+                        <td class="empty-state loading" colspan="5">Loading customers…</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="table-pagination" id="customer-pagination" aria-label="Customer list pagination" hidden>
+            <span id="customer-page-status" role="status" aria-live="polite"></span>
+            <div>
+                <button class="button secondary btn" id="customer-previous-page" type="button"
+                    aria-label="Previous customer page">Previous</button>
+                <button class="button secondary btn" id="customer-next-page" type="button"
+                    aria-label="Next customer page">Next</button>
+            </div>
+        </div>
+    </section>
+</section>

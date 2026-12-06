@@ -192,31 +192,49 @@ const server = createServer(async (request, response) => {
         return;
     }
     if (url.pathname === "/api/customers" && request.method === "GET") {
-        const pageValue = url.searchParams.get("page");
-        if (pageValue !== null) {
-            const requestedPage = Number(pageValue);
-            if (!Number.isSafeInteger(requestedPage) || requestedPage < 1) {
-                json(response, { error: "page must be a positive integer" }, 400);
-                return;
-            }
-            const query = url.searchParams.get("q")?.trim().toLowerCase();
-            const matches = customers.filter((entry) => !query
+        const query = url.searchParams.get("q")?.trim().toLowerCase();
+        const matches = [...customers]
+            .reverse()
+            .filter((entry) => !query
                 || entry.code === query
                 || entry.mobile === query
                 || entry.name.toLowerCase().includes(query));
-            const pageSize = 10;
-            const pageCount = Math.max(1, Math.ceil(matches.length / pageSize));
-            const page = Math.min(requestedPage, pageCount);
-            json(response, {
-                items: matches.slice((page - 1) * pageSize, page * pageSize),
-                page,
-                pageSize,
-                total: matches.length,
-                pageCount,
-            });
+        if (url.searchParams.get("all") === "true") {
+            json(response, matches.slice(0, 100));
             return;
         }
-        json(response, customers);
+        const pageValue = url.searchParams.get("page") ?? "1";
+        const requestedPage = Number(pageValue);
+        if (!/^[1-9]\d*$/.test(pageValue) || !Number.isSafeInteger(requestedPage)) {
+            json(response, { error: "page must be a positive integer" }, 400);
+            return;
+        }
+        const pageSize = 10;
+        const pageCount = Math.max(1, Math.ceil(matches.length / pageSize));
+        const page = Math.min(requestedPage, pageCount);
+        json(response, {
+            items: matches.slice((page - 1) * pageSize, page * pageSize),
+            page,
+            pageSize,
+            total: matches.length,
+            pageCount,
+        });
+        return;
+    }
+    if (url.pathname === "/api/products/bulk-delete" && request.method === "POST") {
+        let body = "";
+        for await (const chunk of request) body += chunk;
+        const draft = JSON.parse(body);
+        const ids = Array.isArray(draft.ids) ? draft.ids.map(Number) : [];
+        let deletedCount = 0;
+        for (const id of ids) {
+            const index = products.findIndex((candidate) => candidate.id === id);
+            if (index >= 0) {
+                products.splice(index, 1);
+                deletedCount++;
+            }
+        }
+        json(response, deletedCount > 0 ? { deletedCount } : { error: "No matching products found" }, deletedCount > 0 ? 200 : 404);
         return;
     }
     if (url.pathname === "/api/products") {
@@ -239,21 +257,21 @@ const server = createServer(async (request, response) => {
                 || (entry.code || "").toLowerCase() === query
                 || entry.name.toLowerCase().includes(query)
                 || (entry.slug || "").toLowerCase().includes(query));
-        const pageParam = url.searchParams.get("page");
-        if (pageParam) {
-            const pageSize = 10;
-            const pageCount = Math.max(1, Math.ceil(results.length / pageSize));
-            const page = Math.min(Number(pageParam), pageCount);
-            json(response, {
-                items: results.slice((page - 1) * pageSize, page * pageSize),
-                page,
-                pageSize,
-                total: results.length,
-                pageCount,
-            });
-        } else {
+        if (url.searchParams.get("all") === "true") {
             json(response, results.slice(0, 100));
+            return;
         }
+        const pageParam = url.searchParams.get("page") ?? "1";
+        const pageSize = 10;
+        const pageCount = Math.max(1, Math.ceil(results.length / pageSize));
+        const page = Math.min(Number(pageParam), pageCount);
+        json(response, {
+            items: results.slice((page - 1) * pageSize, page * pageSize),
+            page,
+            pageSize,
+            total: results.length,
+            pageCount,
+        });
         return;
     }
     const productMatch = /^\/api\/products\/(\d+)$/.exec(url.pathname);
@@ -299,25 +317,25 @@ const server = createServer(async (request, response) => {
         return;
     }
     if (url.pathname === "/api/bills" && request.method === "GET") {
-        const pageParam = url.searchParams.get("page");
-        if (pageParam) {
-            const query = url.searchParams.get("q")?.trim().toLowerCase();
-            const matches = bills.filter((entry) => !query
-                || entry.billNo.toLowerCase().includes(query)
-                || entry.customerName.toLowerCase().includes(query));
-            const pageSize = 10;
-            const pageCount = Math.max(1, Math.ceil(matches.length / pageSize));
-            const page = Math.min(Number(pageParam), pageCount);
-            json(response, {
-                items: matches.slice((page - 1) * pageSize, page * pageSize),
-                page,
-                pageSize,
-                total: matches.length,
-                pageCount,
-            });
-        } else {
-            json(response, bills);
+        const query = url.searchParams.get("q")?.trim().toLowerCase();
+        const matches = bills.filter((entry) => !query
+            || entry.billNo.toLowerCase().includes(query)
+            || entry.customerName.toLowerCase().includes(query));
+        if (url.searchParams.get("all") === "true") {
+            json(response, matches.slice(0, 100));
+            return;
         }
+        const pageParam = url.searchParams.get("page") ?? "1";
+        const pageSize = 10;
+        const pageCount = Math.max(1, Math.ceil(matches.length / pageSize));
+        const page = Math.min(Number(pageParam), pageCount);
+        json(response, {
+            items: matches.slice((page - 1) * pageSize, page * pageSize),
+            page,
+            pageSize,
+            total: matches.length,
+            pageCount,
+        });
         return;
     }
     if (url.pathname === "/api/items") {

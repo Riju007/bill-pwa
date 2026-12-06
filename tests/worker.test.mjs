@@ -452,6 +452,81 @@ test("deleting a product unlinks bill_items.product_id without deleting billed i
     assert.deepEqual(queries[1].values, [5]);
 });
 
+test("bulk deleting products unlinks bill items and rejects invalid ids", async () => {
+    const invalidResponse = await worker.fetch(new Request("https://billwise.test/api/products/bulk-delete", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ids: [] }),
+    }), env);
+    assert.equal(invalidResponse.status, 400);
+    assert.match((await invalidResponse.json()).error, /1 and 100/);
+
+    const queries = [];
+    const bulkEnv = {
+        ...env,
+        DB: {
+            prepare(query) {
+                return {
+                    bind(...values) {
+                        return { query, values };
+                    },
+                };
+            },
+            async batch(statements) {
+                queries.push(...statements);
+                return [{ meta: { changes: 1 } }, { meta: { changes: 2 } }];
+            },
+        },
+    };
+    const response = await worker.fetch(new Request("https://billwise.test/api/products/bulk-delete", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ids: [2, 5, 2] }),
+    }), bulkEnv);
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { deletedCount: 2 });
+    assert.match(queries[0].query, /UPDATE bill_items SET product_id = NULL WHERE product_id IN \(\?, \?\)/);
+    assert.deepEqual(queries[0].values, [2, 5]);
+    assert.match(queries[1].query, /DELETE FROM products WHERE id IN \(\?, \?\)/);
+    assert.deepEqual(queries[1].values, [2, 5]);
+});
+
+test("list endpoints default to page 1 with size 10 and created_at DESC ordering", async () => {
+    const queries = [];
+    const pagedEnv = {
+        ...env,
+        DB: {
+            prepare(query) {
+                queries.push(query);
+                return {
+                    bind(...values) {
+                        return {
+                            all: async () => {
+                                if (query.includes("COUNT(*)")) return { results: [{ total: 1 }] };
+                                assert.deepEqual(values, [10, 0]);
+                                return { results: [{ id: 1, name: "Latest Entry" }] };
+                            },
+                        };
+                    },
+                };
+            },
+        },
+    };
+
+    for (const path of ["/api/customers", "/api/products", "/api/bills"]) {
+        const res = await worker.fetch(new Request(`https://billwise.test${path}`), pagedEnv);
+        assert.equal(res.status, 200);
+        const body = await res.json();
+        assert.equal(body.page, 1);
+        assert.equal(body.pageSize, 10);
+        assert.equal(body.total, 1);
+    }
+    assert.match(queries[1], /ORDER BY created_at DESC, id DESC/);
+    assert.match(queries[3], /ORDER BY created_at DESC, id DESC/);
+    assert.match(queries[5], /ORDER BY b\.created_at DESC, b\.id DESC/);
+});
+
 test("bill creation stores optional productId and rejects invalid productId", async () => {
     const invalidResponse = await worker.fetch(new Request("https://billwise.test/api/bills", {
         method: "POST",
@@ -535,7 +610,7 @@ test("item directory returns a paginated bill item with customer and bill fields
                                     assert.deepEqual(values, ["%Widget%", "%Widget%", "%Widget%", "%Widget%", "%Widget%", "%Widget%"]);
                                     return { results: [{ total: 11 }] };
                                 }
-                                assert.match(query, /ORDER BY bi\.id DESC LIMIT \? OFFSET \?/);
+                                assert.match(query, /ORDER BY b\.created_at DESC, bi\.id DESC LIMIT \? OFFSET \?/);
                                 assert.deepEqual(values, ["%Widget%", "%Widget%", "%Widget%", "%Widget%", "%Widget%", "%Widget%", 10, 10]);
                                 return {
                                     results: [{
@@ -617,7 +692,7 @@ test("all bills directory returns a paginated result", async () => {
                                     assert.deepEqual(values, ["%INV%", "%INV%", "INV"]);
                                     return { results: [{ total: 12 }] };
                                 }
-                                assert.match(query, /GROUP BY b\.id ORDER BY b\.id DESC LIMIT \? OFFSET \?/);
+                                assert.match(query, /GROUP BY b\.id ORDER BY b\.created_at DESC, b\.id DESC LIMIT \? OFFSET \?/);
                                 assert.deepEqual(values, ["%INV%", "%INV%", "INV", 10, 10]);
                                 return {
                                     results: [{ id: 11, billNo: "INV-11", customerName: "Sample Customer" }],

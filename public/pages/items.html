@@ -1,42 +1,47 @@
 <section class="page" id="page-items" aria-labelledby="items-title">
-                    <div class="page-heading">
-                        <div>
-                            <p class="eyebrow">Saved items</p>
-                            <h1 id="items-title">Items</h1>
-                            <p class="subtitle">Browse billed items and see the customer and bill linked to each one.</p>
-                        </div>
-                        <div class="list-toolbar directory-toolbar">
-                            <label class="search-box">
-                                <input class="form-control" id="item-search" type="search" placeholder="Search items, customers, or bills…" aria-label="Search items, customers, or bills">
-                            </label>
-                        </div>
-                    </div>
-                    <section class="panel" aria-label="Saved items list">
-                        <div class="panel-header">
-                            <h2>Billed items</h2>
-                            <span class="field-hint" id="item-directory-count" role="status" aria-live="polite"></span>
-                        </div>
-                        <div class="table-wrap">
-                            <table class="items-table">
-                                <thead>
-                                    <tr>
-                                        <th>Item name</th>
-                                        <th>Product code</th>
-                                        <th>IMEI number</th>
-                                        <th>Amount (₹)</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="item-list">
-                                    <tr><td class="empty-state loading" colspan="4">Loading items…</td></tr>
-                                </tbody>
-                            </table>
-                        </div>
-                        <div class="table-pagination" id="item-pagination" aria-label="Item list pagination" hidden>
-                            <span id="item-page-status" role="status" aria-live="polite"></span>
-                            <div>
-                                <button class="button secondary btn" id="item-previous-page" type="button" aria-label="Previous item page">Previous</button>
-                                <button class="button secondary btn" id="item-next-page" type="button" aria-label="Next item page">Next</button>
-                            </div>
-                        </div>
-                    </section>
-                </section>
+    <div class="page-heading">
+        <div>
+            <p class="eyebrow">Saved items</p>
+            <h1 id="items-title">Items</h1>
+            <p class="subtitle">Browse billed items and see the customer and bill linked to each one.</p>
+        </div>
+        <div class="list-toolbar directory-toolbar">
+            <label class="search-box">
+                <input class="form-control" id="item-search" type="search"
+                    placeholder="Search items, customers, or bills…" aria-label="Search items, customers, or bills">
+            </label>
+        </div>
+    </div>
+    <section class="panel" aria-label="Saved items list">
+        <div class="panel-header">
+            <h2>Billed items</h2>
+            <span class="field-hint" id="item-directory-count" role="status" aria-live="polite"></span>
+        </div>
+        <div class="table-wrap">
+            <table class="items-table">
+                <thead>
+                    <tr>
+                        <th>Item name</th>
+                        <th>Product code</th>
+                        <th>IMEI number</th>
+                        <th>Amount (₹)</th>
+                    </tr>
+                </thead>
+                <tbody id="item-list">
+                    <tr>
+                        <td class="empty-state loading" colspan="4">Loading items…</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="table-pagination" id="item-pagination" aria-label="Item list pagination" hidden>
+            <span id="item-page-status" role="status" aria-live="polite"></span>
+            <div>
+                <button class="button secondary btn" id="item-previous-page" type="button"
+                    aria-label="Previous item page">Previous</button>
+                <button class="button secondary btn" id="item-next-page" type="button"
+                    aria-label="Next item page">Next</button>
+            </div>
+        </div>
+    </section>
+</section>

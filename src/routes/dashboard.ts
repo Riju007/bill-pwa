@@ -89,9 +89,7 @@ function groupCustomerBills(rows: CustomerBillRow[]): CustomerBilling[] {
         customer.due = customer.bills.reduce((sum, bill) => sum + bill.due, 0);
     }
 
-    return [...customers.values()].sort((left, right) =>
-        right.total - left.total || left.customerName.localeCompare(right.customerName),
-    );
+    return [...customers.values()];
 }
 
 export async function handleDashboard(request: Request, env: Env): Promise<Response | null> {
@@ -119,8 +117,8 @@ export async function handleDashboard(request: Request, env: Env): Promise<Respo
                 FROM bills b
                 LEFT JOIN bill_items bi ON bi.bill_id = b.id
                 GROUP BY b.id
-                ORDER BY b.id DESC
-                LIMIT 6`,
+                ORDER BY b.created_at DESC, b.id DESC
+                LIMIT 10`,
             ).all(),
             env.DB.prepare(
                 `SELECT b.customer_id AS customerId, b.customer_name AS customerName,
@@ -129,7 +127,7 @@ export async function handleDashboard(request: Request, env: Env): Promise<Respo
                     bi.product_code AS productCode, bi.imei, bi.amount
                 FROM bills b
                 LEFT JOIN bill_items bi ON bi.bill_id = b.id
-                ORDER BY b.customer_name COLLATE NOCASE, b.id DESC, bi.id`,
+                ORDER BY b.created_at DESC, b.id DESC, bi.id`,
             ).all(),
         ]);
         return json({

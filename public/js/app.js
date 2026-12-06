@@ -13,6 +13,12 @@ let products = [];
 let productCodes = [];
 let productNames = [];
 let addedItems = [];
+let addedItemsPage = 1;
+let recentBillsPage = 1;
+let customerBillingEntries = [];
+let customerBillingPage = 1;
+let latestProductsPage = 1;
+const selectedProductIds = new Set();
 let customerSearchTimer;
 let productSearchTimer;
 let itemSearchTimer;
@@ -202,9 +208,17 @@ function validateFormFields(target, focusInvalid = true, markAttempt = true) {
     for (const field of target.querySelectorAll("input, select, textarea")) {
         if (!field.willValidate) continue;
         const invalid = !fieldIsValid(field);
-        if (invalid && !firstInvalid) firstInvalid = field;
-        if (invalid) field.setAttribute("aria-invalid", "true");
-        else field.removeAttribute("aria-invalid");
+        const visualField = field.classList.contains("custom-select-native")
+            ? field.closest(".custom-select")?.querySelector(".custom-select-trigger") || field
+            : field;
+        if (invalid && !firstInvalid) firstInvalid = visualField;
+        if (invalid) {
+            field.setAttribute("aria-invalid", "true");
+            visualField.setAttribute("aria-invalid", "true");
+        } else {
+            field.removeAttribute("aria-invalid");
+            visualField.removeAttribute("aria-invalid");
+        }
 
         const group = field.closest(".field, .summary-paid");
         if (group) {
@@ -218,8 +232,13 @@ function validateFormFields(target, focusInvalid = true, markAttempt = true) {
             }
             error.textContent = field.validationMessage || "This field is required.";
             error.hidden = !invalid;
-            if (error.hidden) field.removeAttribute("aria-describedby");
-            else field.setAttribute("aria-describedby", error.id);
+            if (error.hidden) {
+                field.removeAttribute("aria-describedby");
+                visualField.removeAttribute("aria-describedby");
+            } else {
+                field.setAttribute("aria-describedby", error.id);
+                visualField.setAttribute("aria-describedby", error.id);
+            }
         } else {
             const row = field.closest(".item-row");
             if (row) rows.add(row);
@@ -256,6 +275,7 @@ function enableLiveValidation(target) {
             target.querySelectorAll(".field-error, .item-validation").forEach((error) => {
                 error.hidden = true;
             });
+            target.querySelectorAll("select.custom-select-native").forEach((select) => syncCustomSelect(select));
         });
     });
 }
@@ -582,6 +602,164 @@ async function startImeiScanner(input) {
     }
 }
 
+function closeAllCustomSelects(except = null) {
+    for (const wrapper of document.querySelectorAll(".custom-select")) {
+        if (wrapper === except) continue;
+        const menu = wrapper.querySelector(".custom-select-menu");
+        const trigger = wrapper.querySelector(".custom-select-trigger");
+        if (menu) menu.hidden = true;
+        if (trigger) trigger.setAttribute("aria-expanded", "false");
+    }
+}
+
+function syncCustomSelect(select) {
+    const wrapper = select.closest(".custom-select");
+    if (!wrapper) return;
+    const trigger = wrapper.querySelector(".custom-select-trigger");
+    const label = wrapper.querySelector(".custom-select-label");
+    const menu = wrapper.querySelector(".custom-select-menu");
+    if (!trigger || !label || !menu) return;
+
+    const options = [...select.options];
+    const selectedOption = options.find((option) => option.value === select.value) || options[0];
+    label.textContent = selectedOption ? selectedOption.textContent : "";
+    trigger.classList.toggle("is-placeholder", !select.value);
+
+    menu.replaceChildren();
+    options.forEach((option, index) => {
+        const optionButton = document.createElement("button");
+        optionButton.type = "button";
+        optionButton.className = "custom-select-option";
+        optionButton.setAttribute("role", "option");
+        optionButton.dataset.value = option.value;
+        optionButton.dataset.index = String(index);
+        const isSelected = option.value === select.value;
+        optionButton.setAttribute("aria-selected", String(isSelected));
+        optionButton.textContent = option.textContent;
+        optionButton.addEventListener("click", () => {
+            select.value = option.value;
+            syncCustomSelect(select);
+            closeAllCustomSelects();
+            select.dispatchEvent(new Event("change", { bubbles: true }));
+            trigger.focus();
+        });
+        menu.append(optionButton);
+    });
+}
+
+function enhanceCustomSelect(select) {
+    if (!select || select.dataset.customized === "true") {
+        if (select) syncCustomSelect(select);
+        return;
+    }
+    select.dataset.customized = "true";
+
+    const wrapper = document.createElement("div");
+    wrapper.className = "custom-select";
+    select.parentNode.insertBefore(wrapper, select);
+    wrapper.append(select);
+
+    select.classList.add("custom-select-native");
+    select.tabIndex = -1;
+    select.setAttribute("aria-hidden", "true");
+
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.className = "form-select custom-select-trigger";
+    if (select.id) trigger.id = `${select.id}-trigger`;
+    if (select.dataset.field) trigger.dataset.selectTrigger = select.dataset.field;
+    trigger.setAttribute("aria-haspopup", "listbox");
+    trigger.setAttribute("aria-expanded", "false");
+    const ariaLabel = select.getAttribute("aria-label")
+        || select.closest(".field, .item-field")?.querySelector("label")?.textContent.replace(/\s*\*$/, "").trim()
+        || "Select an option";
+    trigger.setAttribute("aria-label", ariaLabel);
+
+    const labelSpan = document.createElement("span");
+    labelSpan.className = "custom-select-label";
+    const caret = document.createElement("i");
+    caret.className = "bi bi-chevron-down custom-select-caret";
+    caret.setAttribute("aria-hidden", "true");
+    trigger.append(labelSpan, caret);
+
+    const menu = document.createElement("div");
+    menu.className = "custom-select-menu";
+    menu.setAttribute("role", "listbox");
+    menu.setAttribute("aria-label", ariaLabel);
+    menu.hidden = true;
+    wrapper.append(trigger, menu);
+
+    if (select.id) {
+        const fieldLabel = document.querySelector(`label[for="${CSS.escape(select.id)}"]`);
+        if (fieldLabel) {
+            fieldLabel.addEventListener("click", (event) => {
+                event.preventDefault();
+                trigger.focus();
+            });
+        }
+    }
+
+    const openMenu = () => {
+        closeAllCustomSelects(wrapper);
+        menu.hidden = false;
+        trigger.setAttribute("aria-expanded", "true");
+        const activeOption = menu.querySelector('[aria-selected="true"]') || menu.querySelector(".custom-select-option");
+        if (activeOption) activeOption.scrollIntoView({ block: "nearest" });
+    };
+
+    const toggleMenu = () => {
+        if (menu.hidden) openMenu();
+        else closeAllCustomSelects();
+    };
+
+    trigger.addEventListener("click", (event) => {
+        event.stopPropagation();
+        toggleMenu();
+    });
+
+    trigger.addEventListener("keydown", (event) => {
+        const optionButtons = [...menu.querySelectorAll(".custom-select-option")];
+        if (event.key === "Escape") {
+            closeAllCustomSelects();
+            return;
+        }
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            if (menu.hidden) {
+                openMenu();
+                return;
+            }
+            const currentIndex = optionButtons.findIndex((opt) => opt.classList.contains("is-active"))
+                ?? optionButtons.findIndex((opt) => opt.getAttribute("aria-selected") === "true");
+            const baseIndex = currentIndex >= 0
+                ? currentIndex
+                : optionButtons.findIndex((opt) => opt.getAttribute("aria-selected") === "true");
+            const direction = event.key === "ArrowDown" ? 1 : -1;
+            const nextIndex = optionButtons.length
+                ? (Math.max(baseIndex, 0) + direction + optionButtons.length) % optionButtons.length
+                : -1;
+            optionButtons.forEach((opt, idx) => opt.classList.toggle("is-active", idx === nextIndex));
+            if (nextIndex >= 0) optionButtons[nextIndex].scrollIntoView({ block: "nearest" });
+            return;
+        }
+        if (event.key === "Enter" && !menu.hidden) {
+            const activeOption = menu.querySelector(".custom-select-option.is-active");
+            if (activeOption) {
+                event.preventDefault();
+                activeOption.click();
+            }
+        }
+    });
+
+    select.addEventListener("change", () => syncCustomSelect(select));
+    select.addEventListener("focus", () => trigger.focus());
+    syncCustomSelect(select);
+}
+
+document.addEventListener("click", (event) => {
+    if (!event.target.closest(".custom-select")) closeAllCustomSelects();
+});
+
 function productSelectOptionLabel(product) {
     return product.slug
         || [product.name, product.code]
@@ -709,8 +887,12 @@ function addItem(values = {}, editingIndex = null) {
             amount: Number(row.querySelector('[data-field="amount"]').value),
         };
         const action = editingIndex === null ? "added to" : "updated in";
-        if (editingIndex === null) addedItems.push(item);
-        else addedItems.splice(editingIndex, 1, item);
+        if (editingIndex === null) {
+            addedItems.push(item);
+            addedItemsPage = Math.ceil(addedItems.length / 10);
+        } else {
+            addedItems.splice(editingIndex, 1, item);
+        }
         row.remove();
         setMessage("");
         renderAddedItems();
@@ -738,11 +920,12 @@ function addItem(values = {}, editingIndex = null) {
     actions.append(save, cancel);
     row.append(actions);
     itemRows.append(row);
+    enhanceCustomSelect(productSelect);
     updateTotals();
     updateItemLabels();
     renderAddedItems();
     if (form.dataset.validationAttempted === "true") validateFormFields(form, false, false);
-    row.querySelector("select, input").focus();
+    row.querySelector(".custom-select-trigger, input").focus();
 }
 
 function updateItemLabels() {
@@ -754,8 +937,11 @@ function updateItemLabels() {
 
 function renderAddedItems() {
     const body = document.querySelector("#added-items-body");
+    const pagination = document.querySelector("#added-items-pagination");
+    const pageStatus = document.querySelector("#added-items-page-status");
     body.replaceChildren();
     if (!addedItems.length) {
+        if (pagination) pagination.hidden = true;
         const row = document.createElement("tr");
         const cell = document.createElement("td");
         cell.colSpan = 6;
@@ -766,7 +952,19 @@ function renderAddedItems() {
         updateItemLabels();
         return;
     }
-    for (let index = 0; index < addedItems.length; index++) {
+    const pageSize = 10;
+    const total = addedItems.length;
+    const pageCount = Math.max(1, Math.ceil(total / pageSize));
+    addedItemsPage = Math.min(Math.max(1, addedItemsPage), pageCount);
+    const start = (addedItemsPage - 1) * pageSize;
+    const end = Math.min(start + pageSize, total);
+    if (pagination && pageStatus) {
+        pageStatus.textContent = `Showing ${start + 1}–${end} of ${total} · Page ${addedItemsPage} of ${pageCount}`;
+        pagination.hidden = pageCount <= 1;
+        document.querySelector("#added-items-previous-page").disabled = addedItemsPage <= 1;
+        document.querySelector("#added-items-next-page").disabled = addedItemsPage >= pageCount;
+    }
+    for (let index = start; index < end; index++) {
         const item = addedItems[index];
         const row = document.createElement("tr");
         appendCell(row, String(index + 1));
@@ -810,26 +1008,6 @@ function currentFormSnapshot() {
         paid: Number(document.querySelector("#paid-amount").value) || 0,
         items: readItems(),
     });
-}
-
-function currentFormBillData() {
-    const customer = customers.find((entry) => String(entry.id) === customerSelect.value);
-    const items = readItems();
-    const total = items.reduce((sum, item) => sum + item.amount, 0);
-    const paid = Number(document.querySelector("#paid-amount").value) || 0;
-    return {
-        id: editingBillId,
-        billNo: document.querySelector("#bill-number").value.trim(),
-        billDate: document.querySelector("#bill-date").value,
-        dueDate: document.querySelector("#due-date").value || null,
-        customerName: customer?.name || "",
-        customerMobile: customer?.mobile || null,
-        customerAddress: customer?.address || null,
-        items,
-        total,
-        paid,
-        due: Math.max(total - paid, 0),
-    };
 }
 
 function refreshSavedBillActions() {
@@ -1172,6 +1350,7 @@ async function deleteDirectoryEntry(type, entry) {
         await api(`/api/${isCustomer ? "customers" : "products"}/${encodeURIComponent(entry.id)}`, {
             method: "DELETE",
         });
+        if (!isCustomer) selectedProductIds.delete(Number(entry.id));
         await (isCustomer
             ? loadCustomerDirectory(document.querySelector(search).value.trim())
             : loadProductDirectory(document.querySelector(search).value.trim(), productDirectoryPage));
@@ -1180,6 +1359,58 @@ async function deleteDirectoryEntry(type, entry) {
         setOperationFeedback(feedback, `${type[0].toUpperCase()}${type.slice(1)} deleted.`, "success");
     } catch (error) {
         setOperationFeedback(feedback, error.message, "error");
+    }
+}
+
+function updateBulkDeleteProductsUI() {
+    const button = document.querySelector("#bulk-delete-products-button");
+    const selectAll = document.querySelector("#select-all-products");
+    const checkboxes = [...document.querySelectorAll("#product-list .product-select-checkbox")];
+    if (button) {
+        const count = selectedProductIds.size;
+        button.hidden = count === 0;
+        button.textContent = "";
+        const icon = document.createElement("i");
+        icon.className = "bi bi-trash";
+        icon.setAttribute("aria-hidden", "true");
+        button.append(icon, ` Delete selected (${count})`);
+    }
+    if (selectAll) {
+        const checkedCount = checkboxes.filter((box) => box.checked).length;
+        selectAll.disabled = checkboxes.length === 0;
+        selectAll.checked = checkboxes.length > 0 && checkedCount === checkboxes.length;
+        selectAll.indeterminate = checkedCount > 0 && checkedCount < checkboxes.length;
+    }
+}
+
+async function bulkDeleteSelectedProducts() {
+    const ids = [...selectedProductIds];
+    if (!ids.length) return;
+    if (!await confirmDeletion(`Delete ${ids.length} selected ${ids.length === 1 ? "product" : "products"}? This cannot be undone.`)) {
+        return;
+    }
+    const button = document.querySelector("#bulk-delete-products-button");
+    if (button) button.disabled = true;
+    try {
+        const result = await api("/api/products/bulk-delete", {
+            method: "POST",
+            body: JSON.stringify({ ids }),
+        });
+        selectedProductIds.clear();
+        await loadProductDirectory(document.querySelector("#product-search").value.trim(), productDirectoryPage);
+        await loadLookups();
+        await loadDashboard();
+        const deleted = Number(result?.deletedCount ?? ids.length);
+        setOperationFeedback(
+            "#product-feedback",
+            `${deleted} ${deleted === 1 ? "product" : "products"} deleted.`,
+            "success",
+        );
+    } catch (error) {
+        setOperationFeedback("#product-feedback", error.message, "error");
+    } finally {
+        if (button) button.disabled = false;
+        updateBulkDeleteProductsUI();
     }
 }
 
@@ -1238,18 +1469,24 @@ function renderBillRows(target, bills, compact = false) {
     }
 }
 
-async function loadDashboard() {
+async function loadRecentBills(page = recentBillsPage) {
     const target = document.querySelector("#recent-bills");
-    const customerBilling = document.querySelector("#customer-billing-list");
-    loadDashboardLists();
+    const pagination = document.querySelector("#recent-bills-pagination");
+    const pageStatus = document.querySelector("#recent-bills-page-status");
     try {
-        const data = await api("/api/dashboard");
-        document.querySelector("#stat-sales").textContent = money(data.summary.totalSales);
-        document.querySelector("#stat-due").textContent = money(data.summary.outstanding);
-        document.querySelector("#stat-count").textContent = String(data.summary.billCount || 0);
-        renderBillRows(target, data.recentBills || [], true);
-        renderCustomerBilling(customerBilling, data.customerBilling || []);
+        const result = await api(`/api/bills?page=${encodeURIComponent(page)}`);
+        recentBillsPage = result.page;
+        renderBillRows(target, result.items || [], true);
+        if (pagination && pageStatus) {
+            const first = result.total ? (result.page - 1) * result.pageSize + 1 : 0;
+            const last = Math.min(result.page * result.pageSize, result.total);
+            pageStatus.textContent = `Showing ${first}–${last} of ${result.total} · Page ${result.page} of ${result.pageCount}`;
+            pagination.hidden = result.pageCount <= 1;
+            document.querySelector("#recent-bills-previous-page").disabled = result.page <= 1;
+            document.querySelector("#recent-bills-next-page").disabled = result.page >= result.pageCount;
+        }
     } catch (error) {
+        if (pagination) pagination.hidden = true;
         target.replaceChildren();
         const row = document.createElement("tr");
         const cell = document.createElement("td");
@@ -1258,7 +1495,46 @@ async function loadDashboard() {
         cell.textContent = `Could not load billing data: ${error.message}`;
         row.append(cell);
         target.append(row);
-        renderCustomerBilling(customerBilling, [], error.message);
+    }
+}
+
+function renderCustomerBillingPage(page = customerBillingPage, error = "") {
+    const customerBilling = document.querySelector("#customer-billing-list");
+    const pagination = document.querySelector("#customer-billing-pagination");
+    const pageStatus = document.querySelector("#customer-billing-page-status");
+    if (error || !customerBillingEntries.length) {
+        if (pagination) pagination.hidden = true;
+        renderCustomerBilling(customerBilling, [], error);
+        return;
+    }
+    const pageSize = 10;
+    const total = customerBillingEntries.length;
+    const pageCount = Math.max(1, Math.ceil(total / pageSize));
+    customerBillingPage = Math.min(Math.max(1, page), pageCount);
+    const start = (customerBillingPage - 1) * pageSize;
+    const end = Math.min(start + pageSize, total);
+    if (pagination && pageStatus) {
+        pageStatus.textContent = `Showing ${start + 1}–${end} of ${total} · Page ${customerBillingPage} of ${pageCount}`;
+        pagination.hidden = pageCount <= 1;
+        document.querySelector("#customer-billing-previous-page").disabled = customerBillingPage <= 1;
+        document.querySelector("#customer-billing-next-page").disabled = customerBillingPage >= pageCount;
+    }
+    renderCustomerBilling(customerBilling, customerBillingEntries.slice(start, end));
+}
+
+async function loadDashboard() {
+    loadRecentBills(recentBillsPage);
+    loadDashboardLists(latestProductsPage);
+    try {
+        const data = await api("/api/dashboard");
+        document.querySelector("#stat-sales").textContent = money(data.summary.totalSales);
+        document.querySelector("#stat-due").textContent = money(data.summary.outstanding);
+        document.querySelector("#stat-count").textContent = String(data.summary.billCount || 0);
+        customerBillingEntries = data.customerBilling || [];
+        renderCustomerBillingPage(customerBillingPage);
+    } catch (error) {
+        customerBillingEntries = [];
+        renderCustomerBillingPage(1, error.message);
     }
 }
 
@@ -1362,7 +1638,7 @@ function renderLatestEntries(target, entries, type, error) {
         target.append(status);
         return;
     }
-    for (const entry of entries.slice(0, 5)) {
+    for (const entry of entries.slice(0, 10)) {
         const row = document.createElement("div");
         row.className = "latest-entry";
         const details = document.createElement("div");
@@ -1378,13 +1654,28 @@ function renderLatestEntries(target, entries, type, error) {
     }
 }
 
-async function loadDashboardLists() {
+async function loadDashboardLists(page = latestProductsPage) {
     const target = document.querySelector("#latest-products");
     if (!target) return;
+    const pagination = document.querySelector("#latest-products-pagination");
+    const pageStatus = document.querySelector("#latest-products-page-status");
     try {
-        const entries = await api("/api/products");
+        const result = await api(`/api/products?page=${encodeURIComponent(page)}`);
+        const entries = Array.isArray(result) ? result : (result.items || []);
+        latestProductsPage = Array.isArray(result) ? 1 : result.page;
+        if (pagination && pageStatus && !Array.isArray(result)) {
+            const first = result.total ? (result.page - 1) * result.pageSize + 1 : 0;
+            const last = Math.min(result.page * result.pageSize, result.total);
+            pageStatus.textContent = `Showing ${first}–${last} of ${result.total} · Page ${result.page} of ${result.pageCount}`;
+            pagination.hidden = result.pageCount <= 1;
+            document.querySelector("#latest-products-previous-page").disabled = result.page <= 1;
+            document.querySelector("#latest-products-next-page").disabled = result.page >= result.pageCount;
+        } else if (pagination) {
+            pagination.hidden = true;
+        }
         renderLatestEntries(target, entries, "products", "");
     } catch (error) {
+        if (pagination) pagination.hidden = true;
         renderLatestEntries(target, [], "products", error.message);
     }
 }
@@ -1505,12 +1796,28 @@ async function loadProductDirectory(query = productDirectoryQuery, page = 1) {
         document.querySelector("#product-previous-page").disabled = result.page <= 1;
         document.querySelector("#product-next-page").disabled = result.page >= result.pageCount;
         if (!result.items.length) {
-            showDirectoryMessage(target, 5, query ? "No products match your search." : "No products have been saved yet.");
+            showDirectoryMessage(target, 6, query ? "No products match your search." : "No products have been saved yet.");
+            updateBulkDeleteProductsUI();
             return;
         }
         target.replaceChildren();
         for (const product of result.items) {
             const row = document.createElement("tr");
+            const checkCell = document.createElement("td");
+            checkCell.className = "select-col";
+            const checkbox = document.createElement("input");
+            checkbox.type = "checkbox";
+            checkbox.className = "row-checkbox product-select-checkbox";
+            checkbox.value = String(product.id);
+            checkbox.checked = selectedProductIds.has(Number(product.id));
+            checkbox.setAttribute("aria-label", `Select ${product.name}`);
+            checkbox.addEventListener("change", () => {
+                if (checkbox.checked) selectedProductIds.add(Number(product.id));
+                else selectedProductIds.delete(Number(product.id));
+                updateBulkDeleteProductsUI();
+            });
+            checkCell.append(checkbox);
+            row.append(checkCell);
             const nameCell = document.createElement("td");
             const nameButton = document.createElement("button");
             nameButton.className = "directory-name-link";
@@ -1530,10 +1837,12 @@ async function loadProductDirectory(query = productDirectoryQuery, page = 1) {
             ]);
             target.append(row);
         }
+        updateBulkDeleteProductsUI();
     } catch (error) {
         count.textContent = "";
         pagination.hidden = true;
-        showDirectoryMessage(target, 5, `Could not load products: ${error.message}`);
+        showDirectoryMessage(target, 6, `Could not load products: ${error.message}`);
+        updateBulkDeleteProductsUI();
     }
 }
 
@@ -1586,16 +1895,16 @@ async function loadItemDirectory(query = itemDirectoryQuery, page = 1) {
 
 async function loadLookups() {
     const [customerResult, productResult, codeResult, nameResult] = await Promise.allSettled([
-        api("/api/customers"),
-        api("/api/products"),
+        api("/api/customers?all=true"),
+        api("/api/products?all=true"),
         api("/api/bills/product-codes"),
         api("/api/bills/product-names"),
     ]);
     if (customerResult.status === "rejected") throw customerResult.reason;
     const selectedCustomerId = customerSelect.value;
-    customers = customerResult.value;
+    customers = Array.isArray(customerResult.value) ? customerResult.value : (customerResult.value?.items || []);
     if (productResult.status === "fulfilled") {
-        products = productResult.value;
+        products = Array.isArray(productResult.value) ? productResult.value : (productResult.value?.items || []);
     } else {
         products = [];
         showToast(`Saved products are unavailable: ${productResult.reason.message}`, "error");
@@ -1622,6 +1931,7 @@ async function loadLookups() {
         customerSelect.add(new Option(`${customer.name}${detail}`, String(customer.id)));
     }
     customerSelect.value = selectedCustomerId;
+    syncCustomSelect(customerSelect);
     selectCustomer();
 }
 
@@ -1633,6 +1943,7 @@ function refreshItemProductOptions() {
             select.add(new Option(productSelectOptionLabel(product), String(product.id)));
         }
         select.value = selected;
+        syncCustomSelect(select);
     }
 }
 
@@ -1665,12 +1976,14 @@ function resetForm() {
     formSavedBillData = null;
     savedBillSnapshot = null;
     addedItems = [];
+    addedItemsPage = 1;
     renderAddedItems();
     document.querySelector("#create-title").textContent = "Create a new bill";
     document.querySelector("#save-button").textContent = "Save bill";
     document.querySelector("#billing-feedback").textContent = "";
     document.querySelector("#saved-bill-form-feedback").textContent = "";
     customerSelect.value = "";
+    syncCustomSelect(customerSelect);
     selectCustomer();
     itemRows.replaceChildren();
     const today = localDateISO();
@@ -1694,10 +2007,12 @@ async function editBill(billId) {
             customerSelect.add(new Option(bill.customerName, String(bill.customerId)));
         }
         customerSelect.value = bill.customerId === null ? "" : String(bill.customerId);
+        syncCustomSelect(customerSelect);
         selectCustomer();
         document.querySelector("#paid-amount").value = bill.paid;
         itemRows.replaceChildren();
         addedItems = bill.items.map((item) => ({ productId: item.productId ?? null, ...item }));
+        addedItemsPage = 1;
         renderAddedItems();
         updateTotals();
         document.querySelector("#create-title").textContent = `Edit bill ${bill.billNo}`;
@@ -2009,6 +2324,43 @@ document.querySelector("#product-previous-page").addEventListener("click", () =>
 document.querySelector("#product-next-page").addEventListener("click", () => {
     loadProductDirectory(productDirectoryQuery, productDirectoryPage + 1);
 });
+document.querySelector("#select-all-products").addEventListener("change", (event) => {
+    const checked = event.target.checked;
+    for (const checkbox of document.querySelectorAll("#product-list .product-select-checkbox")) {
+        checkbox.checked = checked;
+        const id = Number(checkbox.value);
+        if (checked) selectedProductIds.add(id);
+        else selectedProductIds.delete(id);
+    }
+    updateBulkDeleteProductsUI();
+});
+document.querySelector("#bulk-delete-products-button").addEventListener("click", bulkDeleteSelectedProducts);
+document.querySelector("#recent-bills-previous-page").addEventListener("click", () => {
+    loadRecentBills(recentBillsPage - 1);
+});
+document.querySelector("#recent-bills-next-page").addEventListener("click", () => {
+    loadRecentBills(recentBillsPage + 1);
+});
+document.querySelector("#customer-billing-previous-page").addEventListener("click", () => {
+    renderCustomerBillingPage(customerBillingPage - 1);
+});
+document.querySelector("#customer-billing-next-page").addEventListener("click", () => {
+    renderCustomerBillingPage(customerBillingPage + 1);
+});
+document.querySelector("#latest-products-previous-page").addEventListener("click", () => {
+    loadDashboardLists(latestProductsPage - 1);
+});
+document.querySelector("#latest-products-next-page").addEventListener("click", () => {
+    loadDashboardLists(latestProductsPage + 1);
+});
+document.querySelector("#added-items-previous-page").addEventListener("click", () => {
+    addedItemsPage = Math.max(1, addedItemsPage - 1);
+    renderAddedItems();
+});
+document.querySelector("#added-items-next-page").addEventListener("click", () => {
+    addedItemsPage += 1;
+    renderAddedItems();
+});
 document.querySelector("#new-customer-button").addEventListener("click", () => {
     openDirectoryForm("customer");
 });
@@ -2159,6 +2511,7 @@ document.querySelector("#confirm-dialog").addEventListener("cancel", (event) => 
     resolveDeletion(false);
 });
 
+enhanceCustomSelect(customerSelect);
 resetForm();
 loadDashboard();
 loadLookups().catch((error) => setMessage(`Could not load customers: ${error.message}`, "error"));

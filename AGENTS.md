@@ -44,7 +44,10 @@ npx wrangler d1 migrations apply bill-pwa-db --local
 npx wrangler dev                 # http://127.0.0.1:8787
 npm test                         # Worker tests, then browser tests
 npm run test:worker
+npm run test:coverage            # Worker unit tests with V8 coverage
 npm run test:browser
+npm run lint                     # ESLint across src/, public/, and tests/
+npm run typecheck                # TypeScript typecheck (tsc --noEmit)
 npx playwright install chromium  # only if Playwright reports Chromium is missing
 npx wrangler types               # regenerate Worker types after binding changes
 ```
@@ -67,7 +70,7 @@ Local D1 data is under `.wrangler/` and is separate from production. Do not appl
 - Parameterize SQL with `env.DB.prepare(...).bind(...)`; never interpolate user input into SQL.
 - Use `env.DB.batch([...])` for related multi-row writes.
 - Keep API JSON camelCase and SQL columns snake_case, aliased in queries.
-- Customer, bill, item, and product directory UIs use server-side pagination (10 rows per page). Paginated APIs return `{ items, page, pageSize, total, pageCount }`; preserve this shape when changing list APIs.
+- Customer, bill, item, product, overview, and added-item list UIs paginate at 10 rows per page and order latest-created records first (`created_at DESC`). Paginated APIs default to `page=1` with `{ items, page, pageSize, total, pageCount }` (pass `?all=true` for form dropdown lookups).
 - `/api/items` represents bill line items joined to bills, not rows in the product catalog. Item details should retain their bill and customer association.
 - When changing an API response, update the matching browser fixture in `tests/server.mjs` and add/update Worker and browser tests as applicable.
 

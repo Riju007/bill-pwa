@@ -55,6 +55,21 @@ export function parseCustomer(b: Record<string, unknown>): Parsed<CustomerInput>
     return { ok: true, value: { code, name, mobile, address } };
 }
 
+export function parseBulkDeleteIds(b: Record<string, unknown>): Parsed<number[]> {
+    if (!Array.isArray(b.ids) || b.ids.length < 1 || b.ids.length > 100) {
+        return { ok: false, error: "ids must contain between 1 and 100 product ids" };
+    }
+    const ids: number[] = [];
+    for (const rawId of b.ids) {
+        const id = Number(rawId);
+        if (!Number.isSafeInteger(id) || id < 1) {
+            return { ok: false, error: "Each id must be a positive integer" };
+        }
+        if (!ids.includes(id)) ids.push(id);
+    }
+    return { ok: true, value: ids };
+}
+
 export function buildProductSlug(name: string, code: string | null): string | null {
     const raw = [name, code].filter(Boolean).join("-");
     const slug = raw
