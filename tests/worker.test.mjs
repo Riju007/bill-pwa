@@ -824,3 +824,440 @@ test("dashboard aggregates bills and items by customer", async () => {
         "First Phone",
     ]);
 });
+
+test("time and unknown routes return expected status and format", async () => {
+    const timeResponse = await worker.fetch(new Request("https://billwise.test/api/time"), env);
+    assert.equal(timeResponse.status, 200);
+    const timeBody = await timeResponse.json();
+    assert.match(timeBody.utc, /^\d{4}-\d{2}-\d{2}T/);
+    assert.ok(typeof timeBody.ist === "string" && timeBody.ist.length > 0);
+
+    const notFound = await worker.fetch(new Request("https://billwise.test/api/does-not-exist"), env);
+    assert.equal(notFound.status, 404);
+    assert.deepEqual(await notFound.json(), { error: "Not found" });
+});
+
+test("auth handles unconfigured login, invalid payloads, logout, malformed cookies, and 404", async () => {
+    const unconfiguredLogin = await worker.fetch(new Request("https://billwise.test/api/auth/login", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ username: "owner", password: "secret" }),
+    }), { DB: env.DB });
+    assert.equal(unconfiguredLogin.status, 503);
+
+    const loginEnv = {
+        ...env,
+        LOGIN_DISABLED: "false",
+        LOGIN_USERNAME: "owner",
+        LOGIN_PASSWORD: "secret",
+        LOGIN_SESSION_SECRET: "test-secret",
+    };
+
+    const badJson = await worker.fetch(new Request("https://billwise.test/api/auth/login", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{bad",
+    }), loginEnv);
+    assert.equal(badJson.status, 400);
+
+    const wrongPassword = await worker.fetch(new Request("https://billwise.test/api/auth/login", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ username: "owner", password: "wrong" }),
+    }), loginEnv);
+    assert.equal(wrongPassword.status, 401);
+
+    const malformedCookie = await worker.fetch(new Request("https://billwise.test/api/auth/session", {
+        headers: { cookie: "pb_ledger_session=owner|9999999999.***" },
+    }), loginEnv);
+    assert.equal(malformedCookie.status, 200);
+    assert.deepEqual(await malformedCookie.json(), { authenticated: false, configured: true });
+
+    const logout = await worker.fetch(new Request("https://billwise.test/api/auth/logout", {
+        method: "POST",
+    }), loginEnv);
+    assert.equal(logout.status, 200);
+    assert.deepEqual(await logout.json(), { authenticated: false });
+    assert.match(logout.headers.get("set-cookie") || "", /Max-Age=0/);
+
+    const authNotFound = await worker.fetch(new Request("https://billwise.test/api/auth/unknown"), loginEnv);
+    assert.equal(authNotFound.status, 404);
+});
+
+test("customer detail, update, delete, search, and method validation cover all branches", async () => {
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/customers/0"), env)).status, 400);
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/customers?page=0"), env)).status, 400);
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/customers/1", { method: "PATCH" }), env)).status, 405);
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/customers", { method: "DELETE" }), env)).status, 405);
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/customers", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{bad",
+    }), env)).status, 400);
+
+    const longCode = await worker.fetch(new Request("https://billwise.test/api/customers", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "Test", mobile: "9876543210", code: "C".repeat(21) }),
+    }), env);
+    assert.equal(longCode.status, 400);
+
+    const badUpdateJson = await worker.fetch(new Request("https://billwise.test/api/customers/1", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: "{bad",
+    }), env);
+    assert.equal(badUpdateJson.status, 400);
+
+    const badUpdateBody = await worker.fetch(new Request("https://billwise.test/api/customers/1", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "" }),
+    }), env);
+    assert.equal(badUpdateBody.status, 400);
+
+    let linkedCount = 0;
+    let changeCount = 0;
+    const customerEnv = {
+        ...env,
+        DB: {
+            prepare(query) {
+                return {
+                    bind() {
+                        return {
+                            all: async () => {
+                                if (query.includes("FROM bills WHERE customer_id")) {
+                                    return { results: linkedCount ? [{ id: 7 }] : [] };
+                                }
+                                if (query.includes("FROM customers WHERE id")) {
+                                    return { results: changeCount ? [{ id: 1, name: "Updated" }] : [] };
+                                }
+                                return { results: [{ id: 1, code: "C001", name: "Sample" }] };
+                            },
+                            run: async () => ({ meta: { changes: changeCount } }),
+                        };
+                    },
+                };
+            },
+        },
+    };
+
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/customers/99"), customerEnv)).status, 404);
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/customers/99", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "Updated", mobile: "9876543210" }),
+    }), customerEnv)).status, 404);
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/customers/99", { method: "DELETE" }), customerEnv)).status, 404);
+
+    changeCount = 1;
+    const updated = await worker.fetch(new Request("https://billwise.test/api/customers/1", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "Updated", mobile: "9876543210", code: "C01" }),
+    }), customerEnv);
+    assert.equal(updated.status, 200);
+    assert.equal((await updated.json()).name, "Updated");
+
+    linkedCount = 1;
+    const conflict = await worker.fetch(new Request("https://billwise.test/api/customers/1", { method: "DELETE" }), customerEnv);
+    assert.equal(conflict.status, 409);
+
+    linkedCount = 0;
+    const deleted = await worker.fetch(new Request("https://billwise.test/api/customers/1", { method: "DELETE" }), customerEnv);
+    assert.equal(deleted.status, 204);
+
+    const allFiltered = await worker.fetch(new Request("https://billwise.test/api/customers?all=true&q=Sample"), customerEnv);
+    assert.equal(allFiltered.status, 200);
+    assert.equal((await allFiltered.json()).length, 1);
+});
+
+test("product detail, update, delete, bulk-delete, and validation cover all branches", async () => {
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/products/0"), env)).status, 400);
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/products/1", { method: "PATCH" }), env)).status, 405);
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/products", { method: "DELETE" }), env)).status, 405);
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/products/bulk-delete", { method: "GET" }), env)).status, 405);
+
+    for (const badBody of [
+        "{bad",
+        JSON.stringify({ name: "" }),
+        JSON.stringify({ name: "Phone", code: "C".repeat(21) }),
+        JSON.stringify({ name: "Phone", slug: "S".repeat(141) }),
+    ]) {
+        assert.equal((await worker.fetch(new Request("https://billwise.test/api/products", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: badBody,
+        }), env)).status, 400);
+    }
+
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/products/bulk-delete", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{bad",
+    }), env)).status, 400);
+
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/products/bulk-delete", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ids: ["abc"] }),
+    }), env)).status, 400);
+
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/products/1", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: "{bad",
+    }), env)).status, 400);
+
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/products/1", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "" }),
+    }), env)).status, 400);
+
+    let changes = 0;
+    const productEnv = {
+        ...env,
+        DB: {
+            prepare(query) {
+                return {
+                    bind() {
+                        return {
+                            query,
+                            all: async () => ({
+                                results: query.includes("WHERE id = ?")
+                                    ? (changes ? [{ id: 1, code: "P001", name: "Phone", amount: null, slug: "phone-p001" }] : [])
+                                    : [{ id: 1, code: "P001", name: "Phone", amount: null, slug: "phone-p001" }],
+                            }),
+                            run: async () => ({ meta: { changes } }),
+                        };
+                    },
+                };
+            },
+            batch: async () => [{ meta: { changes: 0 } }, { meta: { changes } }],
+        },
+    };
+
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/products/99"), productEnv)).status, 404);
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/products/99", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "Phone" }),
+    }), productEnv)).status, 404);
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/products/99", { method: "DELETE" }), productEnv)).status, 404);
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/products/bulk-delete", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ids: [99] }),
+    }), productEnv)).status, 404);
+
+    changes = 1;
+    const detail = await worker.fetch(new Request("https://billwise.test/api/products/1"), productEnv);
+    assert.equal(detail.status, 200);
+    assert.equal((await detail.json()).slug, "phone-p001");
+
+    const updated = await worker.fetch(new Request("https://billwise.test/api/products/1", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "Phone Updated", code: "P2" }),
+    }), productEnv);
+    assert.equal(updated.status, 200);
+    assert.equal((await updated.json()).slug, "phone-updated-p2");
+
+    const allFiltered = await worker.fetch(new Request("https://billwise.test/api/products?all=true&q=Phone"), productEnv);
+    assert.equal(allFiltered.status, 200);
+    assert.equal((await allFiltered.json()).length, 1);
+
+    const symbolNameEnv = {
+        ...env,
+        DB: {
+            prepare() {
+                return {
+                    bind() {
+                        return { run: async () => ({ meta: { last_row_id: 2 } }) };
+                    },
+                };
+            },
+        },
+    };
+    const symbolSlugRes = await worker.fetch(new Request("https://billwise.test/api/products", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "---" }),
+    }), symbolNameEnv);
+    assert.equal(symbolSlugRes.status, 201);
+    assert.equal((await symbolSlugRes.json()).slug, null);
+});
+
+test("bill detail, update, delete, validation, items, and dashboard cover remaining branches", async () => {
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/bills/product-codes", { method: "POST" }), env)).status, 405);
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/bills/product-names", { method: "POST" }), env)).status, 405);
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/bills/0"), env)).status, 400);
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/bills/1", { method: "PATCH" }), env)).status, 405);
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/bills", { method: "DELETE" }), env)).status, 405);
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/bills?page=0"), env)).status, 400);
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/bills", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{bad",
+    }), env)).status, 400);
+
+    const baseValidBill = {
+        billNo: "INV-VAL",
+        billDate: "2026-11-24",
+        customerId: 1,
+        customerName: "Sample Customer",
+        paid: 0,
+        items: [{ productName: "Phone", productCode: "P1", imei: "123456789012345", amount: 1500 }],
+    };
+    const invalidPayloads = [
+        { ...baseValidBill, billNo: "" },
+        { ...baseValidBill, dueDate: "2026-99-99" },
+        { ...baseValidBill, customerName: "" },
+        { ...baseValidBill, customerMobile: "123" },
+        { ...baseValidBill, customerAddress: "A".repeat(301) },
+        { ...baseValidBill, customerId: null },
+        { ...baseValidBill, paid: -1 },
+        { ...baseValidBill, items: [] },
+        { ...baseValidBill, items: ["not-an-object"] },
+        { ...baseValidBill, items: [{ ...baseValidBill.items[0], productName: "" }] },
+        { ...baseValidBill, items: [{ ...baseValidBill.items[0], productCode: "" }] },
+        { ...baseValidBill, items: [{ ...baseValidBill.items[0], imei: "123" }] },
+        { ...baseValidBill, items: [{ ...baseValidBill.items[0], amount: 500 }] },
+    ];
+    for (const payload of invalidPayloads) {
+        assert.equal((await worker.fetch(new Request("https://billwise.test/api/bills", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(payload),
+        }), env)).status, 400);
+    }
+
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/bills/1", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: "{bad",
+    }), env)).status, 400);
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/bills/1", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ billNo: "" }),
+    }), env)).status, 400);
+
+    let billExists = false;
+    let customerExists = false;
+    const billEnv = {
+        ...env,
+        DB: {
+            prepare(query) {
+                return {
+                    bind() {
+                        return {
+                            all: async () => {
+                                if (query.includes("FROM bills") && query.includes("WHERE id = ?")) {
+                                    return {
+                                        results: billExists
+                                            ? [{ id: 7, billNo: "INV-7", billDate: "2026-11-24", customerId: 1, customerName: "Sample", paid: 500 }]
+                                            : [],
+                                    };
+                                }
+                                if (query.includes("FROM bill_items")) {
+                                    return {
+                                        results: [{ productId: null, productCode: "P1", productName: "Phone", imei: "123456789012345", amount: 1500 }],
+                                    };
+                                }
+                                if (query.includes("FROM customers WHERE id = ?")) {
+                                    return { results: customerExists ? [{ id: 1 }] : [] };
+                                }
+                                return { results: [{ id: 7, billNo: "INV-7" }] };
+                            },
+                        };
+                    },
+                };
+            },
+            batch: async () => [{ meta: { changes: 1 } }],
+        },
+    };
+
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/bills/7"), billEnv)).status, 404);
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/bills/7", { method: "DELETE" }), billEnv)).status, 404);
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/bills/7", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(baseValidBill),
+    }), billEnv)).status, 404);
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/bills", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(baseValidBill),
+    }), billEnv)).status, 404);
+
+    billExists = true;
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/bills/7", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(baseValidBill),
+    }), billEnv)).status, 404);
+
+    customerExists = true;
+    const detail = await worker.fetch(new Request("https://billwise.test/api/bills/7"), billEnv);
+    assert.equal(detail.status, 200);
+    const detailBody = await detail.json();
+    assert.equal(detailBody.total, 1500);
+    assert.equal(detailBody.due, 1000);
+
+    const updated = await worker.fetch(new Request("https://billwise.test/api/bills/7", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(baseValidBill),
+    }), billEnv);
+    assert.equal(updated.status, 200);
+    assert.equal((await updated.json()).total, 1500);
+
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/bills/7", { method: "DELETE" }), billEnv)).status, 204);
+    const allFilteredBills = await worker.fetch(new Request("https://billwise.test/api/bills?all=true&q=INV"), billEnv);
+    assert.equal(allFilteredBills.status, 200);
+    assert.equal((await allFilteredBills.json()).length, 1);
+
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/items/0"), env)).status, 400);
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/items/1", { method: "DELETE" }), env)).status, 405);
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/items", { method: "POST" }), env)).status, 405);
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/items?page=0"), env)).status, 400);
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/items/999"), {
+        ...env,
+        DB: { prepare: () => ({ bind: () => ({ all: async () => ({ results: [] }) }) }) },
+    })).status, 404);
+
+    assert.equal((await worker.fetch(new Request("https://billwise.test/api/dashboard", { method: "POST" }), env)).status, 405);
+    const emptyBillDashEnv = {
+        ...env,
+        DB: {
+            prepare: (query) => ({
+                all: async () => {
+                    if (query.includes("COUNT(*) AS billCount")) return { results: [] };
+                    if (query.includes("bi.id AS itemId")) {
+                        return {
+                            results: [{
+                                customerId: null,
+                                customerName: "Walk-in",
+                                billId: 1,
+                                billNo: "INV-EMPTY",
+                                billDate: "2026-11-24",
+                                paid: 0,
+                                itemId: null,
+                                productName: null,
+                                productCode: null,
+                                imei: null,
+                                amount: null,
+                            }],
+                        };
+                    }
+                    return { results: [] };
+                },
+            }),
+        },
+    };
+    const emptyDash = await worker.fetch(new Request("https://billwise.test/api/dashboard"), emptyBillDashEnv);
+    assert.equal(emptyDash.status, 200);
+    assert.equal((await emptyDash.json()).customerBilling[0].bills[0].items.length, 0);
+});

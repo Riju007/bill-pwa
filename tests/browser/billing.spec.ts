@@ -581,7 +581,9 @@ test("customer directory paginates results and resets pagination for search", as
     await page.locator("#customer-search").fill("Pagination Customer 12");
     await expect(page.locator("#customer-list tr")).toHaveCount(1);
     await expect(page.locator("#customer-page-status")).toContainText("Page 1 of 1");
-    await expect(page.locator("#customer-pagination")).toBeHidden();
+    await expect(page.locator("#customer-pagination")).toBeVisible();
+    await expect(page.locator("#customer-previous-page")).toBeDisabled();
+    await expect(page.locator("#customer-next-page")).toBeDisabled();
 });
 
 test("all bills directory paginates results and resets pagination for search", async ({ page }) => {
@@ -785,7 +787,10 @@ test("lists catalog products with pagination, search, details, and overview entr
     await page.locator("#product-search").fill("Saved Item 10");
     await expect(page.locator("#product-list tr")).toHaveCount(1);
     await expect(page.locator("#product-list")).toContainText("Saved Item 10");
-    await expect(page.locator("#product-pagination")).toBeHidden();
+    await expect(page.locator("#product-pagination")).toBeVisible();
+    await expect(page.locator("#product-page-status")).toContainText("Page 1 of 1");
+    await expect(page.locator("#product-previous-page")).toBeDisabled();
+    await expect(page.locator("#product-next-page")).toBeDisabled();
 });
 
 test("creates, edits, and deletes products in the catalog", async ({ page }) => {

@@ -960,7 +960,7 @@ function renderAddedItems() {
     const end = Math.min(start + pageSize, total);
     if (pagination && pageStatus) {
         pageStatus.textContent = `Showing ${start + 1}–${end} of ${total} · Page ${addedItemsPage} of ${pageCount}`;
-        pagination.hidden = pageCount <= 1;
+        pagination.hidden = total === 0;
         document.querySelector("#added-items-previous-page").disabled = addedItemsPage <= 1;
         document.querySelector("#added-items-next-page").disabled = addedItemsPage >= pageCount;
     }
@@ -1481,7 +1481,7 @@ async function loadRecentBills(page = recentBillsPage) {
             const first = result.total ? (result.page - 1) * result.pageSize + 1 : 0;
             const last = Math.min(result.page * result.pageSize, result.total);
             pageStatus.textContent = `Showing ${first}–${last} of ${result.total} · Page ${result.page} of ${result.pageCount}`;
-            pagination.hidden = result.pageCount <= 1;
+            pagination.hidden = result.total === 0;
             document.querySelector("#recent-bills-previous-page").disabled = result.page <= 1;
             document.querySelector("#recent-bills-next-page").disabled = result.page >= result.pageCount;
         }
@@ -1515,7 +1515,7 @@ function renderCustomerBillingPage(page = customerBillingPage, error = "") {
     const end = Math.min(start + pageSize, total);
     if (pagination && pageStatus) {
         pageStatus.textContent = `Showing ${start + 1}–${end} of ${total} · Page ${customerBillingPage} of ${pageCount}`;
-        pagination.hidden = pageCount <= 1;
+        pagination.hidden = total === 0;
         document.querySelector("#customer-billing-previous-page").disabled = customerBillingPage <= 1;
         document.querySelector("#customer-billing-next-page").disabled = customerBillingPage >= pageCount;
     }
@@ -1667,7 +1667,7 @@ async function loadDashboardLists(page = latestProductsPage) {
             const first = result.total ? (result.page - 1) * result.pageSize + 1 : 0;
             const last = Math.min(result.page * result.pageSize, result.total);
             pageStatus.textContent = `Showing ${first}–${last} of ${result.total} · Page ${result.page} of ${result.pageCount}`;
-            pagination.hidden = result.pageCount <= 1;
+            pagination.hidden = result.total === 0;
             document.querySelector("#latest-products-previous-page").disabled = result.page <= 1;
             document.querySelector("#latest-products-next-page").disabled = result.page >= result.pageCount;
         } else if (pagination) {
@@ -1695,7 +1695,7 @@ async function loadBills(query = billDirectoryQuery, page = 1) {
         const last = Math.min(result.page * result.pageSize, result.total);
         count.textContent = `${result.total} ${result.total === 1 ? "bill" : "bills"}`;
         pageStatus.textContent = `Showing ${first}–${last} of ${result.total} · Page ${result.page} of ${result.pageCount}`;
-        pagination.hidden = result.pageCount <= 1;
+        pagination.hidden = result.total === 0;
         document.querySelector("#bills-previous-page").disabled = result.page <= 1;
         document.querySelector("#bills-next-page").disabled = result.page >= result.pageCount;
         renderBillRows(target, result.items);
@@ -1739,7 +1739,7 @@ async function loadCustomerDirectory(query = customerDirectoryQuery, page = 1) {
         const last = Math.min(result.page * result.pageSize, result.total);
         count.textContent = `${result.total} ${result.total === 1 ? "customer" : "customers"}`;
         pageStatus.textContent = `Showing ${first}–${last} of ${result.total} · Page ${result.page} of ${result.pageCount}`;
-        pagination.hidden = result.pageCount <= 1;
+        pagination.hidden = result.total === 0;
         document.querySelector("#customer-previous-page").disabled = result.page <= 1;
         document.querySelector("#customer-next-page").disabled = result.page >= result.pageCount;
         if (!result.items.length) {
@@ -1792,7 +1792,7 @@ async function loadProductDirectory(query = productDirectoryQuery, page = 1) {
         const last = Math.min(result.page * result.pageSize, result.total);
         count.textContent = `${result.total} ${result.total === 1 ? "product" : "products"}`;
         pageStatus.textContent = `Showing ${first}–${last} of ${result.total} · Page ${result.page} of ${result.pageCount}`;
-        pagination.hidden = result.pageCount <= 1;
+        pagination.hidden = result.total === 0;
         document.querySelector("#product-previous-page").disabled = result.page <= 1;
         document.querySelector("#product-next-page").disabled = result.page >= result.pageCount;
         if (!result.items.length) {
@@ -1861,7 +1861,7 @@ async function loadItemDirectory(query = itemDirectoryQuery, page = 1) {
         const last = Math.min(result.page * result.pageSize, result.total);
         count.textContent = `${result.total} ${result.total === 1 ? "item" : "items"}`;
         pageStatus.textContent = `Showing ${first}–${last} of ${result.total} · Page ${result.page} of ${result.pageCount}`;
-        pagination.hidden = result.pageCount <= 1;
+        pagination.hidden = result.total === 0;
         document.querySelector("#item-previous-page").disabled = result.page <= 1;
         document.querySelector("#item-next-page").disabled = result.page >= result.pageCount;
         if (!result.items.length) {
