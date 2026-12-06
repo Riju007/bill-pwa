@@ -66,7 +66,7 @@ test("login rejects tampered and expired session cookies", async () => {
     }), loginEnv);
     const cookie = login.headers.get("set-cookie").split(";")[0];
     const [name, value] = cookie.split("=");
-    const tampered = `${name}=${value.slice(0, -1)}x`;
+    const tampered = `${name}=${value.slice(0, -1)}${value.endsWith("x") ? "y" : "x"}`;
     const tamperedResponse = await worker.fetch(new Request("https://billwise.test/api/dashboard", { headers: { cookie: tampered } }), loginEnv);
     assert.equal(tamperedResponse.status, 401);
 
