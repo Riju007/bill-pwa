@@ -13,13 +13,15 @@ const customer = {
     createdAt: "2026-11-23T12:00:00.000Z",
 };
 const customers = [customer];
-const product = { id: 1, code: "P001", name: "Sample Phone" };
+const product = { id: 1, code: "P001", name: "Sample Phone", amount: 15000, slug: "sample-phone-p001" };
 const products = [
     product,
     ...Array.from({ length: 10 }, (_, index) => ({
         id: index + 2,
         code: `P${String(index + 2).padStart(3, "0")}`,
         name: `Saved Item ${index + 2}`,
+        amount: 12000 + index * 500,
+        slug: `saved-item-${index + 2}-p${String(index + 2).padStart(3, "0")}`,
     })),
 ];
 const bill = {
@@ -130,6 +132,28 @@ function json(response, value, status = 200) {
     response.end(JSON.stringify(value));
 }
 
+function buildProductSlug(name, code) {
+    const slug = [name, code]
+        .filter(Boolean)
+        .join("-")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 140)
+        .replace(/-+$/g, "");
+    return slug || null;
+}
+
+function parseProductDraft(draft) {
+    const name = draft.name?.trim();
+    const code = draft.code?.trim() || null;
+    const rawAmount = draft.amount;
+    const hasAmount = rawAmount !== null && rawAmount !== undefined && String(rawAmount).trim() !== "";
+    const amount = hasAmount ? Number(rawAmount) : null;
+    const slug = draft.slug?.trim() || buildProductSlug(name, code);
+    return { name, code, amount, slug };
+}
+
 const server = createServer(async (request, response) => {
     const url = new URL(request.url, "http://127.0.0.1:4173");
     if (url.pathname === "/api/auth/session") {
@@ -199,11 +223,10 @@ const server = createServer(async (request, response) => {
         if (request.method === "POST") {
             let body = "";
             for await (const chunk of request) body += chunk;
-            const draft = JSON.parse(body);
+            const parsed = parseProductDraft(JSON.parse(body));
             const saved = {
                 id: products.reduce((max, entry) => Math.max(max, entry.id), 0) + 1,
-                code: draft.code?.trim() || null,
-                name: draft.name?.trim(),
+                ...parsed,
             };
             products.push(saved);
             json(response, saved, 201);
@@ -212,7 +235,10 @@ const server = createServer(async (request, response) => {
         const query = url.searchParams.get("q")?.trim().toLowerCase();
         const results = [...products]
             .reverse()
-            .filter((entry) => !query || (entry.code || "").toLowerCase() === query || entry.name.toLowerCase().includes(query));
+            .filter((entry) => !query
+                || (entry.code || "").toLowerCase() === query
+                || entry.name.toLowerCase().includes(query)
+                || (entry.slug || "").toLowerCase().includes(query));
         const pageParam = url.searchParams.get("page");
         if (pageParam) {
             const pageSize = 10;
@@ -246,11 +272,10 @@ const server = createServer(async (request, response) => {
             }
             let body = "";
             for await (const chunk of request) body += chunk;
-            const draft = JSON.parse(body);
+            const parsed = parseProductDraft(JSON.parse(body));
             products[index] = {
                 id: productId,
-                code: draft.code?.trim() || null,
-                name: draft.name?.trim(),
+                ...parsed,
             };
             json(response, products[index]);
             return;

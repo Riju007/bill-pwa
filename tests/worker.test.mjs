@@ -378,6 +378,149 @@ test("product directory rejects an invalid page before accessing D1", async () =
     assert.match((await response.json()).error, /positive integer/);
 });
 
+test("product creation auto-generates a slug and validates optional amount", async () => {
+    const invalidResponse = await worker.fetch(new Request("https://billwise.test/api/products", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "Phone X", code: "PX1", amount: 500 }),
+    }), env);
+    assert.equal(invalidResponse.status, 400);
+    assert.match((await invalidResponse.json()).error, /1000 to 500000/);
+
+    let inserted = null;
+    const createEnv = {
+        ...env,
+        DB: {
+            prepare(query) {
+                return {
+                    bind(...values) {
+                        return {
+                            run: async () => {
+                                inserted = { query, values };
+                                return { meta: { last_row_id: 9 } };
+                            },
+                        };
+                    },
+                };
+            },
+        },
+    };
+    const response = await worker.fetch(new Request("https://billwise.test/api/products", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "Nova Pro", code: "NP-01", amount: "24999", slug: "" }),
+    }), createEnv);
+
+    assert.equal(response.status, 201);
+    assert.deepEqual(await response.json(), {
+        id: 9,
+        code: "NP-01",
+        name: "Nova Pro",
+        amount: 24999,
+        slug: "nova-pro-np-01",
+    });
+    assert.deepEqual(inserted.values, ["NP-01", "Nova Pro", 24999, "nova-pro-np-01"]);
+});
+
+test("deleting a product unlinks bill_items.product_id without deleting billed items", async () => {
+    const queries = [];
+    const deleteEnv = {
+        ...env,
+        DB: {
+            prepare(query) {
+                return {
+                    bind(...values) {
+                        return { query, values };
+                    },
+                };
+            },
+            async batch(statements) {
+                queries.push(...statements);
+                return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }];
+            },
+        },
+    };
+    const response = await worker.fetch(new Request("https://billwise.test/api/products/5", {
+        method: "DELETE",
+    }), deleteEnv);
+
+    assert.equal(response.status, 204);
+    assert.equal(queries.length, 2);
+    assert.match(queries[0].query, /UPDATE bill_items SET product_id = NULL WHERE product_id = \?/);
+    assert.deepEqual(queries[0].values, [5]);
+    assert.match(queries[1].query, /DELETE FROM products WHERE id = \?/);
+    assert.deepEqual(queries[1].values, [5]);
+});
+
+test("bill creation stores optional productId and rejects invalid productId", async () => {
+    const invalidResponse = await worker.fetch(new Request("https://billwise.test/api/bills", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+            billNo: "INV-BAD-PROD",
+            billDate: "2026-11-24",
+            customerId: 1,
+            customerName: "Sample Customer",
+            paid: 0,
+            items: [{
+                productId: 0,
+                productName: "Sample Phone",
+                productCode: "P001",
+                imei: "123456789012345",
+                amount: 15000,
+            }],
+        }),
+    }), env);
+    assert.equal(invalidResponse.status, 400);
+    assert.match((await invalidResponse.json()).error, /productId must be a positive integer/);
+
+    const batched = [];
+    const billEnv = {
+        ...env,
+        DB: {
+            prepare(query) {
+                return {
+                    bind(...values) {
+                        return {
+                            query,
+                            values,
+                            all: async () => ({
+                                results: query.includes("FROM customers") ? [{ id: 1 }] : [],
+                            }),
+                        };
+                    },
+                };
+            },
+            async batch(statements) {
+                batched.push(...statements);
+                return [{ meta: { last_row_id: 18 } }];
+            },
+        },
+    };
+    const response = await worker.fetch(new Request("https://billwise.test/api/bills", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+            billNo: "INV-PROD-FK",
+            billDate: "2026-11-24",
+            customerId: 1,
+            customerName: "Sample Customer",
+            paid: 0,
+            items: [{
+                productId: 4,
+                productName: "Sample Phone",
+                productCode: "P001",
+                imei: "123456789012345",
+                amount: 15000,
+            }],
+        }),
+    }), billEnv);
+
+    assert.equal(response.status, 201);
+    assert.match(batched[1].query, /INSERT INTO bill_items \(bill_id, product_id, product_code, product_name, imei, amount\)/);
+    assert.deepEqual(batched[1].values, ["INV-PROD-FK", 4, "P001", "Sample Phone", "123456789012345", 15000]);
+});
+
 test("item directory returns a paginated bill item with customer and bill fields", async () => {
     const itemEnv = {
         ...env,

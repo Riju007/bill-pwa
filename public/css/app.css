@@ -1291,8 +1291,7 @@ dialog .required-note {
     background: var(--primary-soft);
 }
 
-.item-field:nth-child(1),
-.item-field:nth-child(2) {
+.item-field.full {
     grid-column: 1 / -1;
 }
 

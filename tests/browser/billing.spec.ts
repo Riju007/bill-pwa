@@ -128,7 +128,8 @@ test("adds, edits, and deletes manually entered bill items", async ({ page }) =>
     await expect(page.locator("#item-rows .item-row")).toHaveCount(0);
 
     await page.locator("#add-item").click();
-    await expect(page.locator("#item-rows select")).toHaveCount(0);
+    await expect(page.locator('#item-rows select[data-field="productId"]')).toHaveCount(1);
+    await expect(page.locator('#item-rows select[data-field="productId"]')).not.toHaveAttribute("required", "");
     const fields = [
         page.locator('#item-rows input[data-field="productName"]'),
         page.locator('#item-rows input[data-field="productCode"]'),
@@ -704,7 +705,13 @@ test("lists catalog products with pagination, search, details, and overview entr
 
     await page.locator('.sidebar [data-page="products"]').click();
     await expect(page.locator("#page-products")).toHaveClass(/active/);
-    await expect(page.locator("#page-products thead th")).toHaveText(["Product code", "Product name", "Actions"]);
+    await expect(page.locator("#page-products thead th")).toHaveText([
+        "Product name",
+        "Product code",
+        "Amount (₹)",
+        "Slug",
+        "Actions",
+    ]);
     await expect(page.locator("#product-list tr")).toHaveCount(10);
     await expect(page.locator("#product-page-status")).toContainText("Page 1 of 2");
     await expect(page.locator("#product-previous-page")).toBeDisabled();
@@ -712,12 +719,16 @@ test("lists catalog products with pagination, search, details, and overview entr
     await page.locator("#product-next-page").click();
     await expect(page.locator("#product-list tr")).toHaveCount(1);
     await expect(page.locator("#product-list")).toContainText("Sample Phone");
+    await expect(page.locator("#product-list")).toContainText("₹15,000.00");
+    await expect(page.locator("#product-list")).toContainText("sample-phone-p001");
     await expect(page.locator("#product-page-status")).toContainText("Page 2 of 2");
 
     await page.getByRole("button", { name: "View details for Sample Phone" }).click();
     await expect(page.locator("#product-detail-dialog")).toBeVisible();
     await expect(page.locator("#product-detail-content")).toContainText("P001");
     await expect(page.locator("#product-detail-content")).toContainText("Sample Phone");
+    await expect(page.locator("#product-detail-content")).toContainText("₹15,000.00");
+    await expect(page.locator("#product-detail-content")).toContainText("sample-phone-p001");
     await page.locator('#product-detail-dialog [data-close-dialog="product-detail-dialog"]').click();
 
     await page.locator("#product-search").fill("Saved Item 10");
@@ -727,8 +738,10 @@ test("lists catalog products with pagination, search, details, and overview entr
 });
 
 test("creates, edits, and deletes products in the catalog", async ({ page }) => {
-    const catalog: Array<{ id: number; code: string | null; name: string }> = [];
+    const catalog: Array<{ id: number; code: string | null; name: string; amount: number | null; slug: string | null }> = [];
     let nextId = 1;
+    const buildSlug = (name: string, code: string | null) =>
+        [name, code].filter(Boolean).join("-").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || null;
     await page.route(/\/api\/products(?:\/|\?|$)/, async (route) => {
         const request = route.request();
         const url = new URL(request.url());
@@ -741,8 +754,12 @@ test("creates, edits, and deletes products in the catalog", async ({ page }) => 
                 return;
             }
             if (request.method() === "PUT") {
-                const draft = request.postDataJSON() as { code?: string; name: string };
-                catalog[index] = { id, code: draft.code?.trim() || null, name: draft.name.trim() };
+                const draft = request.postDataJSON() as { code?: string; name: string; amount?: string | number; slug?: string };
+                const name = draft.name.trim();
+                const code = draft.code?.trim() || null;
+                const amount = draft.amount !== undefined && String(draft.amount).trim() !== "" ? Number(draft.amount) : null;
+                const slug = draft.slug?.trim() || buildSlug(name, code);
+                catalog[index] = { id, code, name, amount, slug };
                 await route.fulfill({ json: catalog[index] });
                 return;
             }
@@ -753,8 +770,12 @@ test("creates, edits, and deletes products in the catalog", async ({ page }) => 
             }
         }
         if (request.method() === "POST") {
-            const draft = request.postDataJSON() as { code?: string; name: string };
-            const saved = { id: nextId++, code: draft.code?.trim() || null, name: draft.name.trim() };
+            const draft = request.postDataJSON() as { code?: string; name: string; amount?: string | number; slug?: string };
+            const name = draft.name.trim();
+            const code = draft.code?.trim() || null;
+            const amount = draft.amount !== undefined && String(draft.amount).trim() !== "" ? Number(draft.amount) : null;
+            const slug = draft.slug?.trim() || buildSlug(name, code);
+            const saved = { id: nextId++, code, name, amount, slug };
             catalog.push(saved);
             await route.fulfill({ status: 201, json: saved });
             return;
@@ -782,22 +803,31 @@ test("creates, edits, and deletes products in the catalog", async ({ page }) => 
 
     await page.locator("#new-product-name").fill("Nova Pro");
     await page.locator("#new-product-code").fill("NP-01");
+    await page.locator("#new-product-amount").fill("24999");
     await page.locator("#save-product-button").click();
 
     await expect(page.locator("#product-dialog")).not.toBeVisible();
     await expect(page.locator("#product-list")).toContainText("Nova Pro");
     await expect(page.locator("#product-list")).toContainText("NP-01");
+    await expect(page.locator("#product-list")).toContainText("₹24,999.00");
+    await expect(page.locator("#product-list")).toContainText("nova-pro-np-01");
     await expect(page.locator("#toast-region .app-toast")).toContainText("Product saved successfully.");
 
     await page.getByRole("button", { name: "Edit Nova Pro" }).click();
     await expect(page.locator("#product-dialog")).toBeVisible();
+    await expect(page.locator("#new-product-amount")).toHaveValue("24999");
+    await expect(page.locator("#new-product-slug")).toHaveValue("nova-pro-np-01");
     await page.locator("#new-product-name").fill("Nova Pro Max");
     await page.locator("#new-product-code").fill("NPM-01");
+    await page.locator("#new-product-amount").fill("29999");
+    await page.locator("#new-product-slug").fill("");
     await page.locator("#save-product-button").click();
 
     await expect(page.locator("#product-dialog")).not.toBeVisible();
     await expect(page.locator("#product-list")).toContainText("Nova Pro Max");
     await expect(page.locator("#product-list")).toContainText("NPM-01");
+    await expect(page.locator("#product-list")).toContainText("₹29,999.00");
+    await expect(page.locator("#product-list")).toContainText("nova-pro-max-npm-01");
 
     await page.getByRole("button", { name: "Delete Nova Pro Max" }).click();
     await expect(page.locator("#confirm-dialog")).toBeVisible();
@@ -805,4 +835,43 @@ test("creates, edits, and deletes products in the catalog", async ({ page }) => 
 
     await expect(page.locator("#product-list")).toContainText("No products have been saved yet.");
     await expect(page.locator("#toast-region .app-toast").last()).toContainText("Product deleted.");
+});
+
+test("populates bill item fields from the available product dropdown while keeping edits independent", async ({ page }) => {
+    let savedPayload: { items?: Array<{ productId: number | null; productName: string; productCode: string; amount: number }> } | null = null;
+    await page.route("**/api/bills", async (route) => {
+        if (route.request().method() === "POST") {
+            savedPayload = route.request().postDataJSON() as typeof savedPayload;
+            await route.fulfill({ status: 201, json: { id: 9, billNo: "INV-DROPDOWN", ...savedPayload } });
+            return;
+        }
+        await route.continue();
+    });
+
+    await page.goto("/");
+    await page.getByRole("button", { name: "Create a bill" }).click();
+    await page.locator("#customer-select").selectOption("1");
+    await page.locator("#add-item").click();
+
+    const productSelect = page.locator('#item-rows select[data-field="productId"]');
+    await expect(productSelect).toContainText("sample-phone-p001");
+    await productSelect.selectOption("1");
+
+    await expect(page.locator('#item-rows input[data-field="productName"]')).toHaveValue("Sample Phone");
+    await expect(page.locator('#item-rows input[data-field="productCode"]')).toHaveValue("P001");
+    await expect(page.locator('#item-rows input[data-field="amount"]')).toHaveValue("15000");
+
+    await page.locator('#item-rows input[data-field="amount"]').fill("16500");
+    await page.locator('#item-rows input[data-field="imei"]').fill("123456789012345");
+    await page.locator("#item-rows .draft-action.accept").click();
+    await page.locator("#save-button").click();
+
+    await expect(page.locator("#save-button")).toHaveText("Update bill");
+    expect(savedPayload?.items).toEqual([{
+        productId: 1,
+        productName: "Sample Phone",
+        productCode: "P001",
+        imei: "123456789012345",
+        amount: 16500,
+    }]);
 });

@@ -1,6 +1,6 @@
 import { json } from "../http";
 
-const itemFields = `bi.id, bi.product_name AS productName, bi.product_code AS productCode,
+const itemFields = `bi.id, bi.product_id AS productId, bi.product_name AS productName, bi.product_code AS productCode,
     bi.imei, bi.amount, b.id AS billId, b.bill_no AS billNo, b.bill_date AS billDate,
     b.customer_id AS customerId, b.customer_name AS customerName,
     b.customer_mobile AS customerMobile, b.customer_address AS customerAddress`;

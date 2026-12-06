@@ -75,7 +75,7 @@ Local D1 data is under `.wrangler/` and is separate from production. Do not appl
 
 - Money is stored as `REAL` rupees by owner decision; do not silently migrate it to paise. Keep calculations consistent.
 - `total` and `due` are derived from bill items and paid amount; they are not stored.
-- Customer and bill data, product names/codes, and bill item data are snapshotted for invoice history.
+- Customer and bill data, product names/codes, and bill item data are snapshotted for invoice history. Products also store optional `amount` and auto-generated/editable `slug` fields; `bill_items.product_id` is an optional `ON DELETE SET NULL` reference when copying from the catalog so products and billed items remain independent.
 - Server validation currently requires a customer, a 10-digit mobile, 15 numeric IMEI digits, unique IMEIs within a bill, item amounts from ₹1,000 to ₹5,00,000, and 1–100 bill items. `paid` cannot exceed the total.
 - Dates are `YYYY-MM-DD`; `created_at` values are UTC ISO timestamps. Amount-in-words uses Indian numbering (lakh/crore).
 - GST/tax logic does not exist. Do not add it without the owner asking and a CA's input.

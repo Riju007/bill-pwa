@@ -54,7 +54,7 @@ export async function handleBills(request: Request, env: Env): Promise<Response 
                     WHERE id = ?`,
                 ).bind(billId).all(),
                 env.DB.prepare(
-                    `SELECT product_code AS productCode, product_name AS productName, imei, amount
+                    `SELECT product_id AS productId, product_code AS productCode, product_name AS productName, imei, amount
                     FROM bill_items
                     WHERE bill_id = ?
                     ORDER BY id`,
@@ -118,9 +118,9 @@ export async function handleBills(request: Request, env: Env): Promise<Response 
             for (const item of bill.items) {
                 statements.push(
                     env.DB.prepare(
-                        `INSERT INTO bill_items (bill_id, product_code, product_name, imei, amount)
-                        VALUES (?, ?, ?, ?, ?)`,
-                    ).bind(billId, item.productCode, item.productName, item.imei, item.amount),
+                        `INSERT INTO bill_items (bill_id, product_id, product_code, product_name, imei, amount)
+                        VALUES (?, ?, ?, ?, ?, ?)`,
+                    ).bind(billId, item.productId, item.productCode, item.productName, item.imei, item.amount),
                 );
             }
             await env.DB.batch(statements);
@@ -190,12 +190,12 @@ export async function handleBills(request: Request, env: Env): Promise<Response 
             for (const item of bill.items) {
                 statements.push(
                     env.DB.prepare(
-                        `INSERT INTO bill_items (bill_id, product_code, product_name, imei, amount)
+                        `INSERT INTO bill_items (bill_id, product_id, product_code, product_name, imei, amount)
                         VALUES (
                             (SELECT id FROM bills WHERE bill_no = ? ORDER BY id DESC LIMIT 1),
-                            ?, ?, ?, ?
+                            ?, ?, ?, ?, ?
                         )`,
-                    ).bind(bill.billNo, item.productCode, item.productName, item.imei, item.amount),
+                    ).bind(bill.billNo, item.productId, item.productCode, item.productName, item.imei, item.amount),
                 );
             }
 

@@ -183,6 +183,7 @@ function itemFieldError(field, editingIndex = null) {
             : "";
     }
     if (field.dataset.field === "amount" && field.validity.badInput) return "Enter a valid amount.";
+    if (!field.required && !value) return "";
     if (!value) return `${label} is required.`;
     if (field.dataset.field === "amount") {
         if (!Number.isFinite(Number(value))) return "Enter a valid amount.";
@@ -581,28 +582,53 @@ async function startImeiScanner(input) {
     }
 }
 
+function productSelectOptionLabel(product) {
+    return product.slug
+        || [product.name, product.code]
+            .filter(Boolean)
+            .join("-")
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-")
+            .replace(/^-+|-+$/g, "")
+        || product.name;
+}
+
+function createItemProductSelect() {
+    const select = document.createElement("select");
+    select.className = "form-select";
+    select.dataset.field = "productId";
+    select.setAttribute("aria-label", "Select from available product");
+    select.add(new Option("Select from available product", ""));
+    for (const product of products) {
+        select.add(new Option(productSelectOptionLabel(product), String(product.id)));
+    }
+    return select;
+}
+
 function addItem(values = {}, editingIndex = null) {
     const existingRow = itemRows.firstElementChild;
     if (existingRow) {
-        existingRow.querySelector("input")?.focus();
+        existingRow.querySelector("select, input")?.focus();
         return;
     }
 
     const row = document.createElement("div");
     row.className = "item-row";
     if (editingIndex !== null) row.dataset.editingIndex = String(editingIndex);
-    const addField = (field, label, control) => {
+    const addField = (field, label, control, { required = true, full = false } = {}) => {
         const wrapper = document.createElement("div");
-        wrapper.className = "item-field";
+        wrapper.className = `item-field${full ? " full" : ""}`;
         const labelElement = document.createElement("label");
         const controlId = `item-${Date.now()}-${field}`;
         labelElement.htmlFor = controlId;
         labelElement.append(document.createTextNode(label));
-        const requiredMark = document.createElement("span");
-        requiredMark.className = "required-mark";
-        requiredMark.setAttribute("aria-hidden", "true");
-        requiredMark.textContent = "*";
-        labelElement.append(" ", requiredMark);
+        if (required) {
+            const requiredMark = document.createElement("span");
+            requiredMark.className = "required-mark";
+            requiredMark.setAttribute("aria-hidden", "true");
+            requiredMark.textContent = "*";
+            labelElement.append(" ", requiredMark);
+        }
         control.id = controlId;
         const error = document.createElement("span");
         error.className = "field-error item-field-error";
@@ -630,11 +656,28 @@ function addItem(values = {}, editingIndex = null) {
         row.append(wrapper);
     };
 
-    addField("productName", "Product Name", itemInput("productName", "Enter product name"));
-    addField("productCode", "Product Code", itemInput("productCode", "Enter product code"));
+    const productSelect = createItemProductSelect();
+    productSelect.addEventListener("change", () => {
+        const product = products.find((entry) => String(entry.id) === productSelect.value);
+        if (!product) return;
+        row.querySelector('[data-field="productName"]').value = product.name || "";
+        row.querySelector('[data-field="productCode"]').value = product.code || "";
+        row.querySelector('[data-field="amount"]').value =
+            product.amount !== null && product.amount !== undefined ? String(product.amount) : "";
+        row.querySelectorAll(".item-suggestions").forEach((list) => {
+            list.hidden = true;
+        });
+        updateTotals();
+        if (form.dataset.validationAttempted === "true") validateItemRow(row, false);
+    });
+
+    addField("productId", "Select from available product", productSelect, { required: false, full: true });
+    addField("productName", "Product Name", itemInput("productName", "Enter product name"), { full: true });
+    addField("productCode", "Product Code", itemInput("productCode", "Enter product code"), { full: true });
     addField("imei", "IMEI Number", itemInput("imei", "15 digits"));
     addField("amount", "Amount (₹)", itemInput("amount", "0.00", "number"));
 
+    productSelect.value = values.productId !== null && values.productId !== undefined ? String(values.productId) : "";
     for (const field of ["productName", "productCode", "imei", "amount"]) {
         row.querySelector(`[data-field="${field}"]`).value = values[field] ?? "";
     }
@@ -657,7 +700,9 @@ function addItem(values = {}, editingIndex = null) {
             setMessage("Please complete all required item fields.", "error");
             return;
         }
+        const selectedProductId = row.querySelector('[data-field="productId"]')?.value;
         const item = {
+            productId: selectedProductId ? Number(selectedProductId) : null,
             productName: row.querySelector('[data-field="productName"]').value.trim(),
             productCode: row.querySelector('[data-field="productCode"]').value.trim(),
             imei: row.querySelector('[data-field="imei"]').value.trim(),
@@ -697,7 +742,7 @@ function addItem(values = {}, editingIndex = null) {
     updateItemLabels();
     renderAddedItems();
     if (form.dataset.validationAttempted === "true") validateFormFields(form, false, false);
-    row.querySelector("input").focus();
+    row.querySelector("select, input").focus();
 }
 
 function updateItemLabels() {
@@ -1036,7 +1081,12 @@ async function openDirectoryDetails(type, id) {
                     ["Customer mobile", entry.customerMobile],
                     ["Customer address", entry.customerAddress],
                 ]
-                : [["Product code", entry.code], ["Product name", entry.name]];
+                : [
+                    ["Product name", entry.name],
+                    ["Product code", entry.code],
+                    ["Amount", entry.amount !== null && entry.amount !== undefined ? money(entry.amount) : "—"],
+                    ["Slug", entry.slug],
+                ];
         showRecordDetails(settings.content, fields);
     } catch (error) {
         content.textContent = `Could not load details: ${error.message}`;
@@ -1084,8 +1134,8 @@ async function editDirectoryEntry(type, id) {
         const formElement = document.querySelector(settings.form);
         formElement.reset();
         formElement.dataset.recordId = String(id);
-        for (const key of isCustomer ? ["name", "code", "mobile", "address"] : ["name", "code"]) {
-            formElement.elements.namedItem(key).value = entry[key] || "";
+        for (const key of isCustomer ? ["name", "code", "mobile", "address"] : ["name", "code", "amount", "slug"]) {
+            formElement.elements.namedItem(key).value = entry[key] ?? "";
         }
         document.querySelector(settings.title).textContent = `Edit ${type}`;
         document.querySelector(settings.save).textContent = `Update ${type}`;
@@ -1455,13 +1505,12 @@ async function loadProductDirectory(query = productDirectoryQuery, page = 1) {
         document.querySelector("#product-previous-page").disabled = result.page <= 1;
         document.querySelector("#product-next-page").disabled = result.page >= result.pageCount;
         if (!result.items.length) {
-            showDirectoryMessage(target, 3, query ? "No products match your search." : "No products have been saved yet.");
+            showDirectoryMessage(target, 5, query ? "No products match your search." : "No products have been saved yet.");
             return;
         }
         target.replaceChildren();
         for (const product of result.items) {
             const row = document.createElement("tr");
-            appendCell(row, product.code || "—");
             const nameCell = document.createElement("td");
             const nameButton = document.createElement("button");
             nameButton.className = "directory-name-link";
@@ -1471,6 +1520,9 @@ async function loadProductDirectory(query = productDirectoryQuery, page = 1) {
             nameButton.addEventListener("click", () => openDirectoryDetails("product", product.id));
             nameCell.append(nameButton);
             row.append(nameCell);
+            appendCell(row, product.code || "—");
+            appendCell(row, product.amount !== null && product.amount !== undefined ? money(product.amount) : "—");
+            appendCell(row, product.slug || "—");
             appendActions(row, [
                 { name: "view", label: `View ${product.name}`, onClick: () => openDirectoryDetails("product", product.id) },
                 { name: "edit", label: `Edit ${product.name}`, onClick: () => editDirectoryEntry("product", product.id) },
@@ -1481,7 +1533,7 @@ async function loadProductDirectory(query = productDirectoryQuery, page = 1) {
     } catch (error) {
         count.textContent = "";
         pagination.hidden = true;
-        showDirectoryMessage(target, 3, `Could not load products: ${error.message}`);
+        showDirectoryMessage(target, 5, `Could not load products: ${error.message}`);
     }
 }
 
@@ -1533,14 +1585,22 @@ async function loadItemDirectory(query = itemDirectoryQuery, page = 1) {
 }
 
 async function loadLookups() {
-    const [customerResult, codeResult, nameResult] = await Promise.allSettled([
+    const [customerResult, productResult, codeResult, nameResult] = await Promise.allSettled([
         api("/api/customers"),
+        api("/api/products"),
         api("/api/bills/product-codes"),
         api("/api/bills/product-names"),
     ]);
     if (customerResult.status === "rejected") throw customerResult.reason;
     const selectedCustomerId = customerSelect.value;
     customers = customerResult.value;
+    if (productResult.status === "fulfilled") {
+        products = productResult.value;
+    } else {
+        products = [];
+        showToast(`Saved products are unavailable: ${productResult.reason.message}`, "error");
+    }
+    refreshItemProductOptions();
     if (codeResult.status === "fulfilled") {
         productCodes = codeResult.value;
     } else {
@@ -1566,11 +1626,11 @@ async function loadLookups() {
 }
 
 function refreshItemProductOptions() {
-    for (const select of itemRows.querySelectorAll('select[data-field="productName"]')) {
+    for (const select of itemRows.querySelectorAll('select[data-field="productId"]')) {
         const selected = select.value;
-        select.replaceChildren(new Option("Select a product", ""));
+        select.replaceChildren(new Option("Select from available product", ""));
         for (const product of products) {
-            select.add(new Option(product.code ? `${product.name} (${product.code})` : product.name, String(product.id)));
+            select.add(new Option(productSelectOptionLabel(product), String(product.id)));
         }
         select.value = selected;
     }
@@ -1637,7 +1697,7 @@ async function editBill(billId) {
         selectCustomer();
         document.querySelector("#paid-amount").value = bill.paid;
         itemRows.replaceChildren();
-        addedItems = bill.items.map((item) => ({ ...item }));
+        addedItems = bill.items.map((item) => ({ productId: item.productId ?? null, ...item }));
         renderAddedItems();
         updateTotals();
         document.querySelector("#create-title").textContent = `Edit bill ${bill.billNo}`;
