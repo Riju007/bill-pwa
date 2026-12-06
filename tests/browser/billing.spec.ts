@@ -36,17 +36,19 @@ test("loads the PB Ledger shell, page templates, local framework, and install ic
     expect(manifest.short_name).toBe("PB Ledger");
     expect((await page.request.get("/css/app.css")).ok()).toBeTruthy();
     expect((await page.request.get("/icons/pb-ledger.svg")).ok()).toBeTruthy();
-    for (const pageName of ["dashboard", "billing", "bills", "customers", "products"]) {
+    for (const pageName of ["dashboard", "billing", "bills", "customers", "items", "products"]) {
         expect((await page.request.get(`/pages/${pageName}.html`)).ok()).toBeTruthy();
     }
     const productPageResponse = await page.request.get("/pages/products.html");
     expect(productPageResponse.ok()).toBeTruthy();
     expect(await productPageResponse.text()).toContain('id="page-products"');
     await expect(page.locator("#page-dashboard")).toBeAttached();
+    await expect(page.locator("#page-items")).toBeAttached();
     await expect(page.locator("#page-products")).toBeAttached();
-    await expect(page.locator("#latest-products")).toHaveCount(0);
-    await expect(page.locator('.sidebar .nav-button[data-page="products"]')).toHaveText("Items");
-    await expect(page.locator("#new-product-button")).toHaveCount(0);
+    await expect(page.locator("#latest-products")).toBeVisible();
+    await expect(page.locator('.sidebar .nav-button[data-page="items"]')).toHaveText("Items");
+    await expect(page.locator('.sidebar .nav-button[data-page="products"]')).toHaveText("Products");
+    await expect(page.locator("#new-product-button")).toBeAttached();
     const sidebarToggle = page.locator("#sidebar-toggle");
     await expect(sidebarToggle).toHaveAttribute("aria-expanded", "true");
     await sidebarToggle.click();
@@ -102,12 +104,12 @@ test("loads the PB Ledger shell, page templates, local framework, and install ic
 
 test("lists billed items with pagination and shows their customer and bill details", async ({ page }) => {
     await page.goto("/");
-    await page.locator('.sidebar [data-page="products"]').click();
+    await page.locator('.sidebar [data-page="items"]').click();
 
     await expect(page.locator("#item-list tr")).toHaveCount(10);
     await expect(page.locator("#item-page-status")).toContainText("Page 1 of 5");
-    await expect(page.locator("#new-product-button")).toHaveCount(0);
-    await expect(page.locator("#page-products thead th")).toHaveText(["Item name", "Product code", "IMEI number", "Amount (₹)"]);
+    await expect(page.locator("#page-items #new-product-button")).toHaveCount(0);
+    await expect(page.locator("#page-items thead th")).toHaveText(["Item name", "Product code", "IMEI number", "Amount (₹)"]);
     await page.getByRole("button", { name: "View Second Phone item details" }).click();
     await expect(page.locator("#item-detail-dialog")).toBeVisible();
     await expect(page.locator("#item-detail-content")).toContainText("Second Phone");
@@ -693,4 +695,114 @@ test("suggests saved product names and codes below their inputs without restrict
     expect(Math.abs(codePopupBounds!.x - codeInputBounds!.x)).toBeLessThan(1);
     await productCode.fill("CUSTOM-CODE");
     await expect(productCode).toHaveValue("CUSTOM-CODE");
+});
+
+test("lists catalog products with pagination, search, details, and overview entries", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.locator("#latest-products .latest-entry")).toHaveCount(5);
+    await expect(page.locator("#latest-products")).toContainText("Saved Item 11");
+
+    await page.locator('.sidebar [data-page="products"]').click();
+    await expect(page.locator("#page-products")).toHaveClass(/active/);
+    await expect(page.locator("#page-products thead th")).toHaveText(["Product code", "Product name", "Actions"]);
+    await expect(page.locator("#product-list tr")).toHaveCount(10);
+    await expect(page.locator("#product-page-status")).toContainText("Page 1 of 2");
+    await expect(page.locator("#product-previous-page")).toBeDisabled();
+
+    await page.locator("#product-next-page").click();
+    await expect(page.locator("#product-list tr")).toHaveCount(1);
+    await expect(page.locator("#product-list")).toContainText("Sample Phone");
+    await expect(page.locator("#product-page-status")).toContainText("Page 2 of 2");
+
+    await page.getByRole("button", { name: "View details for Sample Phone" }).click();
+    await expect(page.locator("#product-detail-dialog")).toBeVisible();
+    await expect(page.locator("#product-detail-content")).toContainText("P001");
+    await expect(page.locator("#product-detail-content")).toContainText("Sample Phone");
+    await page.locator('#product-detail-dialog [data-close-dialog="product-detail-dialog"]').click();
+
+    await page.locator("#product-search").fill("Saved Item 10");
+    await expect(page.locator("#product-list tr")).toHaveCount(1);
+    await expect(page.locator("#product-list")).toContainText("Saved Item 10");
+    await expect(page.locator("#product-pagination")).toBeHidden();
+});
+
+test("creates, edits, and deletes products in the catalog", async ({ page }) => {
+    const catalog: Array<{ id: number; code: string | null; name: string }> = [];
+    let nextId = 1;
+    await page.route(/\/api\/products(?:\/|\?|$)/, async (route) => {
+        const request = route.request();
+        const url = new URL(request.url());
+        const detailMatch = /^\/api\/products\/(\d+)$/.exec(url.pathname);
+        if (detailMatch) {
+            const id = Number(detailMatch[1]);
+            const index = catalog.findIndex((entry) => entry.id === id);
+            if (request.method() === "GET") {
+                await route.fulfill({ status: index >= 0 ? 200 : 404, json: index >= 0 ? catalog[index] : { error: "Product not found" } });
+                return;
+            }
+            if (request.method() === "PUT") {
+                const draft = request.postDataJSON() as { code?: string; name: string };
+                catalog[index] = { id, code: draft.code?.trim() || null, name: draft.name.trim() };
+                await route.fulfill({ json: catalog[index] });
+                return;
+            }
+            if (request.method() === "DELETE") {
+                catalog.splice(index, 1);
+                await route.fulfill({ status: 204, body: "" });
+                return;
+            }
+        }
+        if (request.method() === "POST") {
+            const draft = request.postDataJSON() as { code?: string; name: string };
+            const saved = { id: nextId++, code: draft.code?.trim() || null, name: draft.name.trim() };
+            catalog.push(saved);
+            await route.fulfill({ status: 201, json: saved });
+            return;
+        }
+        const results = [...catalog].reverse();
+        const pageParam = url.searchParams.get("page");
+        if (pageParam) {
+            await route.fulfill({
+                json: { items: results, page: 1, pageSize: 10, total: results.length, pageCount: 1 },
+            });
+            return;
+        }
+        await route.fulfill({ json: results });
+    });
+
+    await page.goto("/");
+    await expect(page.locator("#latest-products")).toContainText("No products saved yet.");
+    await page.locator('.sidebar [data-page="products"]').click();
+    await expect(page.locator("#product-list")).toContainText("No products have been saved yet.");
+
+    await page.locator("#new-product-button").click();
+    await expect(page.locator("#product-dialog")).toBeVisible();
+    await page.locator("#save-product-button").click();
+    await expect(page.locator("#new-product-name")).toHaveAttribute("aria-invalid", "true");
+
+    await page.locator("#new-product-name").fill("Nova Pro");
+    await page.locator("#new-product-code").fill("NP-01");
+    await page.locator("#save-product-button").click();
+
+    await expect(page.locator("#product-dialog")).not.toBeVisible();
+    await expect(page.locator("#product-list")).toContainText("Nova Pro");
+    await expect(page.locator("#product-list")).toContainText("NP-01");
+    await expect(page.locator("#toast-region .app-toast")).toContainText("Product saved successfully.");
+
+    await page.getByRole("button", { name: "Edit Nova Pro" }).click();
+    await expect(page.locator("#product-dialog")).toBeVisible();
+    await page.locator("#new-product-name").fill("Nova Pro Max");
+    await page.locator("#new-product-code").fill("NPM-01");
+    await page.locator("#save-product-button").click();
+
+    await expect(page.locator("#product-dialog")).not.toBeVisible();
+    await expect(page.locator("#product-list")).toContainText("Nova Pro Max");
+    await expect(page.locator("#product-list")).toContainText("NPM-01");
+
+    await page.getByRole("button", { name: "Delete Nova Pro Max" }).click();
+    await expect(page.locator("#confirm-dialog")).toBeVisible();
+    await page.locator("#accept-confirm").click();
+
+    await expect(page.locator("#product-list")).toContainText("No products have been saved yet.");
+    await expect(page.locator("#toast-region .app-toast").last()).toContainText("Product deleted.");
 });

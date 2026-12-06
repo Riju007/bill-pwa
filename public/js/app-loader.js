@@ -1,7 +1,15 @@
 import { sessionReady } from "/js/auth.js";
 
-const pages = ["dashboard", "billing", "bills", "customers", "products"];
+const pages = ["dashboard", "billing", "bills", "customers", "items", "products"];
 const pageContent = document.querySelector("#page-content");
+
+document.addEventListener("click", (event) => {
+    if (!pageContent || pageContent.dataset.ready === "true") return;
+    const navTarget = event.target.closest(".nav-button[data-page], [data-go]");
+    if (navTarget) {
+        pageContent.dataset.pendingPage = navTarget.dataset.page || navTarget.dataset.go;
+    }
+});
 
 async function loadWorkspace() {
     if (!pageContent) {
@@ -18,6 +26,7 @@ async function loadWorkspace() {
 
     pageContent.innerHTML = templates.join("\n");
     await import("/js/app.js");
+    pageContent.dataset.ready = "true";
 }
 
 function loadWorkspaceOnce() {

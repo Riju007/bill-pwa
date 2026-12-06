@@ -196,10 +196,23 @@ const server = createServer(async (request, response) => {
         return;
     }
     if (url.pathname === "/api/products") {
+        if (request.method === "POST") {
+            let body = "";
+            for await (const chunk of request) body += chunk;
+            const draft = JSON.parse(body);
+            const saved = {
+                id: products.reduce((max, entry) => Math.max(max, entry.id), 0) + 1,
+                code: draft.code?.trim() || null,
+                name: draft.name?.trim(),
+            };
+            products.push(saved);
+            json(response, saved, 201);
+            return;
+        }
         const query = url.searchParams.get("q")?.trim().toLowerCase();
         const results = [...products]
             .reverse()
-            .filter((entry) => !query || entry.code.toLowerCase() === query || entry.name.toLowerCase().includes(query));
+            .filter((entry) => !query || (entry.code || "").toLowerCase() === query || entry.name.toLowerCase().includes(query));
         const pageParam = url.searchParams.get("page");
         if (pageParam) {
             const pageSize = 10;
@@ -218,10 +231,39 @@ const server = createServer(async (request, response) => {
         return;
     }
     const productMatch = /^\/api\/products\/(\d+)$/.exec(url.pathname);
-    if (productMatch && request.method === "GET") {
-        const entry = products.find((candidate) => candidate.id === Number(productMatch[1]));
-        json(response, entry || { error: "Product not found" }, entry ? 200 : 404);
-        return;
+    if (productMatch) {
+        const productId = Number(productMatch[1]);
+        const index = products.findIndex((candidate) => candidate.id === productId);
+        if (request.method === "GET") {
+            const entry = index >= 0 ? products[index] : null;
+            json(response, entry || { error: "Product not found" }, entry ? 200 : 404);
+            return;
+        }
+        if (request.method === "PUT") {
+            if (index < 0) {
+                json(response, { error: "Product not found" }, 404);
+                return;
+            }
+            let body = "";
+            for await (const chunk of request) body += chunk;
+            const draft = JSON.parse(body);
+            products[index] = {
+                id: productId,
+                code: draft.code?.trim() || null,
+                name: draft.name?.trim(),
+            };
+            json(response, products[index]);
+            return;
+        }
+        if (request.method === "DELETE") {
+            if (index < 0) {
+                json(response, { error: "Product not found" }, 404);
+                return;
+            }
+            products.splice(index, 1);
+            response.writeHead(204).end();
+            return;
+        }
     }
     if (url.pathname === "/api/bills/product-codes") {
         json(response, ["P001", "P002"]);

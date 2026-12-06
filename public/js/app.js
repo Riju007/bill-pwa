@@ -336,8 +336,11 @@ function setNavigation(page) {
     if (page === "customers") {
         loadCustomerDirectory(document.querySelector("#customer-search").value.trim());
     }
-    if (page === "products") {
+    if (page === "items") {
         loadItemDirectory(itemDirectoryQuery, itemDirectoryPage);
+    }
+    if (page === "products") {
+        loadProductDirectory(productDirectoryQuery, productDirectoryPage);
     }
     window.scrollTo({ top: 0, behavior: "smooth" });
 }
@@ -1119,7 +1122,9 @@ async function deleteDirectoryEntry(type, entry) {
         await api(`/api/${isCustomer ? "customers" : "products"}/${encodeURIComponent(entry.id)}`, {
             method: "DELETE",
         });
-        await (isCustomer ? loadCustomerDirectory(document.querySelector(search).value.trim()) : loadProductDirectory(document.querySelector(search).value.trim()));
+        await (isCustomer
+            ? loadCustomerDirectory(document.querySelector(search).value.trim())
+            : loadProductDirectory(document.querySelector(search).value.trim(), productDirectoryPage));
         await loadLookups();
         await loadDashboard();
         setOperationFeedback(feedback, `${type[0].toUpperCase()}${type.slice(1)} deleted.`, "success");
@@ -1186,6 +1191,7 @@ function renderBillRows(target, bills, compact = false) {
 async function loadDashboard() {
     const target = document.querySelector("#recent-bills");
     const customerBilling = document.querySelector("#customer-billing-list");
+    loadDashboardLists();
     try {
         const data = await api("/api/dashboard");
         document.querySelector("#stat-sales").textContent = money(data.summary.totalSales);
@@ -1323,21 +1329,14 @@ function renderLatestEntries(target, entries, type, error) {
 }
 
 async function loadDashboardLists() {
-    const [customerResult] = await Promise.allSettled([api("/api/customers")]);
-    renderLatestEntries(
-        document.querySelector("#latest-customers"),
-        customerResult.status === "fulfilled" ? customerResult.value : [],
-        "customers",
-        customerResult.status === "rejected" ? customerResult.reason.message : "",
-    );
-    /*
-    renderLatestEntries(
-        document.querySelector("#latest-products"),
-        productResult.status === "fulfilled" ? productResult.value : [],
-        "products",
-        productResult.status === "rejected" ? productResult.reason.message : "",
-    );
-    */
+    const target = document.querySelector("#latest-products");
+    if (!target) return;
+    try {
+        const entries = await api("/api/products");
+        renderLatestEntries(target, entries, "products", "");
+    } catch (error) {
+        renderLatestEntries(target, [], "products", error.message);
+    }
 }
 
 async function loadBills(query = billDirectoryQuery, page = 1) {
@@ -1441,16 +1440,22 @@ async function loadProductDirectory(query = productDirectoryQuery, page = 1) {
     if (!target) return;
     const count = document.querySelector("#product-count");
     const pagination = document.querySelector("#product-pagination");
+    const pageStatus = document.querySelector("#product-page-status");
+    productDirectoryQuery = query;
     try {
-        productDirectoryQuery = query;
         const params = new URLSearchParams({ page: String(page) });
         if (query) params.set("q", query);
         const result = await api(`/api/products?${params}`);
         productDirectoryPage = result.page;
-        count.textContent = `${result.total} item${result.total === 1 ? "" : "s"}`;
+        const first = result.total ? (result.page - 1) * result.pageSize + 1 : 0;
+        const last = Math.min(result.page * result.pageSize, result.total);
+        count.textContent = `${result.total} ${result.total === 1 ? "product" : "products"}`;
+        pageStatus.textContent = `Showing ${first}–${last} of ${result.total} · Page ${result.page} of ${result.pageCount}`;
+        pagination.hidden = result.pageCount <= 1;
+        document.querySelector("#product-previous-page").disabled = result.page <= 1;
+        document.querySelector("#product-next-page").disabled = result.page >= result.pageCount;
         if (!result.items.length) {
-            pagination.hidden = true;
-            showDirectoryMessage(target, 2, query ? "No items match your search." : "No saved items yet.");
+            showDirectoryMessage(target, 3, query ? "No products match your search." : "No products have been saved yet.");
             return;
         }
         target.replaceChildren();
@@ -1462,21 +1467,21 @@ async function loadProductDirectory(query = productDirectoryQuery, page = 1) {
             nameButton.className = "directory-name-link";
             nameButton.type = "button";
             nameButton.textContent = product.name;
-            nameButton.setAttribute("aria-label", `View ${product.name} details`);
+            nameButton.setAttribute("aria-label", `View details for ${product.name}`);
             nameButton.addEventListener("click", () => openDirectoryDetails("product", product.id));
             nameCell.append(nameButton);
             row.append(nameCell);
+            appendActions(row, [
+                { name: "view", label: `View ${product.name}`, onClick: () => openDirectoryDetails("product", product.id) },
+                { name: "edit", label: `Edit ${product.name}`, onClick: () => editDirectoryEntry("product", product.id) },
+                { name: "delete", label: `Delete ${product.name}`, onClick: () => deleteDirectoryEntry("product", product) },
+            ]);
             target.append(row);
         }
-        pagination.hidden = result.pageCount <= 1;
-        document.querySelector("#product-page-status").textContent =
-            `Page ${result.page} of ${result.pageCount}`;
-        document.querySelector("#product-previous-page").disabled = result.page <= 1;
-        document.querySelector("#product-next-page").disabled = result.page >= result.pageCount;
     } catch (error) {
         count.textContent = "";
         pagination.hidden = true;
-        showDirectoryMessage(target, 2, `Could not load items: ${error.message}`);
+        showDirectoryMessage(target, 3, `Could not load products: ${error.message}`);
     }
 }
 
@@ -1931,8 +1936,24 @@ document.querySelector("#item-previous-page").addEventListener("click", () => {
 document.querySelector("#item-next-page").addEventListener("click", () => {
     loadItemDirectory(itemDirectoryQuery, itemDirectoryPage + 1);
 });
+document.querySelector("#product-search").addEventListener("input", (event) => {
+    window.clearTimeout(productSearchTimer);
+    productSearchTimer = window.setTimeout(
+        () => loadProductDirectory(event.target.value.trim(), 1),
+        250,
+    );
+});
+document.querySelector("#product-previous-page").addEventListener("click", () => {
+    loadProductDirectory(productDirectoryQuery, productDirectoryPage - 1);
+});
+document.querySelector("#product-next-page").addEventListener("click", () => {
+    loadProductDirectory(productDirectoryQuery, productDirectoryPage + 1);
+});
 document.querySelector("#new-customer-button").addEventListener("click", () => {
     openDirectoryForm("customer");
+});
+document.querySelector("#new-product-button").addEventListener("click", () => {
+    openDirectoryForm("product");
 });
 document.querySelectorAll("[data-close-dialog]").forEach((button) => {
     button.addEventListener("click", () => {
@@ -1966,7 +1987,7 @@ document.querySelector("#product-form").addEventListener("submit", (event) => {
         savingText: "Saving…",
         dialog: "#product-dialog",
         endpoint: "/api/products",
-        reload: () => loadProductDirectory(),
+        reload: () => loadProductDirectory("", 1),
         search: "#product-search",
         status: "#product-dialog-message",
         feedback: "#product-feedback",
@@ -2081,3 +2102,8 @@ document.querySelector("#confirm-dialog").addEventListener("cancel", (event) => 
 resetForm();
 loadDashboard();
 loadLookups().catch((error) => setMessage(`Could not load customers: ${error.message}`, "error"));
+const pendingPage = document.querySelector("#page-content")?.dataset.pendingPage;
+if (pendingPage) {
+    delete document.querySelector("#page-content").dataset.pendingPage;
+    setNavigation(pendingPage);
+}

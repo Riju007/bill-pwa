@@ -34,7 +34,7 @@ docs/log.md                Owner's learning notes
 worker-configuration.d.ts  Generated Worker types; do not edit by hand
 ```
 
-The user-facing **Items** page lists `bill_items` records and their associated bill/customer data. The separate `products` table and `/api/products` handlers are retained for catalog/suggestion functionality; do not confuse catalog products with billed line items.
+The user-facing **Items** page (`public/pages/items.html`) lists `bill_items` records and their associated bill/customer data. The separate **Products** page (`public/pages/products.html`), backed by the `products` table and `/api/products` handlers, manages the product catalog (and feeds dashboard overview and billing suggestions); do not confuse catalog products with billed line items.
 
 ## Local development and checks
 
@@ -67,7 +67,7 @@ Local D1 data is under `.wrangler/` and is separate from production. Do not appl
 - Parameterize SQL with `env.DB.prepare(...).bind(...)`; never interpolate user input into SQL.
 - Use `env.DB.batch([...])` for related multi-row writes.
 - Keep API JSON camelCase and SQL columns snake_case, aliased in queries.
-- Customer, bill, and item directory UIs use server-side pagination (10 rows per page). Paginated APIs return `{ items, page, pageSize, total, pageCount }`; preserve this shape when changing list APIs.
+- Customer, bill, item, and product directory UIs use server-side pagination (10 rows per page). Paginated APIs return `{ items, page, pageSize, total, pageCount }`; preserve this shape when changing list APIs.
 - `/api/items` represents bill line items joined to bills, not rows in the product catalog. Item details should retain their bill and customer association.
 - When changing an API response, update the matching browser fixture in `tests/server.mjs` and add/update Worker and browser tests as applicable.
 
