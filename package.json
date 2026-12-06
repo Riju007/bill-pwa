@@ -4,8 +4,11 @@
   "description": "Real World billing simulation project",
   "main": "index.js",
   "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
     "test": "npm run test:worker && npm run test:browser",
     "test:worker": "node --import tsx --test tests/worker.test.mjs",
+    "test:coverage": "node --import tsx --test --experimental-test-coverage --test-coverage-include=\"src/**\" tests/worker.test.mjs",
     "test:browser": "playwright test"
   },
   "repository": {
@@ -20,8 +23,13 @@
   },
   "homepage": "https://github.com/Riju007/bill-pwa#readme",
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.65.1",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
     "tsx": "^4.23.15",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.74.0",
     "wrangler": "^4.166.0"
   },
   "dependencies": {

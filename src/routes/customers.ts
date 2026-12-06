@@ -67,35 +67,33 @@ export async function handleCustomers(request: Request, env: Env): Promise<Respo
 
         if (request.method === "GET") {
             const q = url.searchParams.get("q")?.trim();
-            const base = "SELECT id, code, name, mobile, address FROM customers";
-            const pageParam = url.searchParams.get("page");
-            if (pageParam !== null) {
-                if (!/^[1-9]\d*$/.test(pageParam) || !Number.isSafeInteger(Number(pageParam))) {
-                    return json({ error: "page must be a positive integer" }, 400);
-                }
-                const pageSize = 10;
-                const filter = q ? " WHERE code = ? OR mobile = ? OR name LIKE ?" : "";
-                const filterValues = q ? [q, q, `%${q}%`] : [];
-                const count = await env.DB
-                    .prepare(`SELECT COUNT(*) AS total FROM customers${filter}`)
+            const base = "SELECT id, code, name, mobile, address, created_at AS createdAt FROM customers";
+            const filter = q ? " WHERE code = ? OR mobile = ? OR name LIKE ?" : "";
+            const filterValues = q ? [q, q, `%${q}%`] : [];
+            if (url.searchParams.get("all") === "true") {
+                const { results } = await env.DB
+                    .prepare(`${base}${filter} ORDER BY created_at DESC, id DESC LIMIT 100`)
                     .bind(...filterValues)
                     .all();
-                const total = Number(count.results[0]?.total ?? 0);
-                const pageCount = Math.max(1, Math.ceil(total / pageSize));
-                const page = Math.min(Number(pageParam), pageCount);
-                const { results } = await env.DB
-                    .prepare(`${base}${filter} ORDER BY id DESC LIMIT ? OFFSET ?`)
-                    .bind(...filterValues, pageSize, (page - 1) * pageSize)
-                    .all();
-                return json({ items: results, page, pageSize, total, pageCount });
+                return json(results);
             }
-            const stmt = q
-                ? env.DB
-                    .prepare(`${base} WHERE code = ? OR mobile = ? OR name LIKE ? ORDER BY id DESC LIMIT 100`)
-                    .bind(q, q, `%${q}%`)
-                : env.DB.prepare(`${base} ORDER BY id DESC LIMIT 100`);
-            const { results } = await stmt.all();
-            return json(results);
+            const pageParam = url.searchParams.get("page") ?? "1";
+            if (!/^[1-9]\d*$/.test(pageParam) || !Number.isSafeInteger(Number(pageParam))) {
+                return json({ error: "page must be a positive integer" }, 400);
+            }
+            const pageSize = 10;
+            const count = await env.DB
+                .prepare(`SELECT COUNT(*) AS total FROM customers${filter}`)
+                .bind(...filterValues)
+                .all();
+            const total = Number(count.results[0]?.total ?? 0);
+            const pageCount = Math.max(1, Math.ceil(total / pageSize));
+            const page = Math.min(Number(pageParam), pageCount);
+            const { results } = await env.DB
+                .prepare(`${base}${filter} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`)
+                .bind(...filterValues, pageSize, (page - 1) * pageSize)
+                .all();
+            return json({ items: results, page, pageSize, total, pageCount });
         }
 
         return json({ error: "Method not allowed" }, 405);

@@ -1,6 +1,6 @@
 import { json } from "../http";
 
-const itemFields = `bi.id, bi.product_name AS productName, bi.product_code AS productCode,
+const itemFields = `bi.id, bi.product_id AS productId, bi.product_name AS productName, bi.product_code AS productCode,
     bi.imei, bi.amount, b.id AS billId, b.bill_no AS billNo, b.bill_date AS billDate,
     b.customer_id AS customerId, b.customer_name AS customerName,
     b.customer_mobile AS customerMobile, b.customer_address AS customerAddress`;
@@ -48,7 +48,7 @@ export async function handleItems(request: Request, env: Env): Promise<Response 
     const pageCount = Math.max(1, Math.ceil(total / pageSize));
     const page = Math.min(Number(pageParam), pageCount);
     const { results } = await env.DB
-        .prepare(`SELECT ${itemFields} ${itemJoin}${filter} ORDER BY bi.id DESC LIMIT ? OFFSET ?`)
+        .prepare(`SELECT ${itemFields} ${itemJoin}${filter} ORDER BY b.created_at DESC, bi.id DESC LIMIT ? OFFSET ?`)
         .bind(...filterValues, pageSize, (page - 1) * pageSize)
         .all();
 

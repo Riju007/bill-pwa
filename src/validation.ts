@@ -10,9 +10,12 @@ interface CustomerInput {
 interface ProductInput {
     code: string | null;
     name: string;
+    amount: number | null;
+    slug: string | null;
 }
 
 interface BillItemInput {
+    productId: number | null;
     productCode: string;
     productName: string;
     imei: string;
@@ -52,9 +55,38 @@ export function parseCustomer(b: Record<string, unknown>): Parsed<CustomerInput>
     return { ok: true, value: { code, name, mobile, address } };
 }
 
+export function parseBulkDeleteIds(b: Record<string, unknown>): Parsed<number[]> {
+    if (!Array.isArray(b.ids) || b.ids.length < 1 || b.ids.length > 100) {
+        return { ok: false, error: "ids must contain between 1 and 100 product ids" };
+    }
+    const ids: number[] = [];
+    for (const rawId of b.ids) {
+        const id = Number(rawId);
+        if (!Number.isSafeInteger(id) || id < 1) {
+            return { ok: false, error: "Each id must be a positive integer" };
+        }
+        if (!ids.includes(id)) ids.push(id);
+    }
+    return { ok: true, value: ids };
+}
+
+export function buildProductSlug(name: string, code: string | null): string | null {
+    const raw = [name, code].filter(Boolean).join("-");
+    const slug = raw
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 140)
+        .replace(/-+$/g, "");
+    return slug || null;
+}
+
 export function parseProduct(b: Record<string, unknown>): Parsed<ProductInput> {
     const name = text(b.name);
     const code = text(b.code);
+    const rawSlug = text(b.slug);
+    const hasAmount = b.amount !== null && b.amount !== undefined && String(b.amount).trim() !== "";
+    const amount = hasAmount ? Number(b.amount) : null;
 
     if (!name || name.length > 100) {
         return { ok: false, error: "name is required (max 100 characters)" };
@@ -62,7 +94,14 @@ export function parseProduct(b: Record<string, unknown>): Parsed<ProductInput> {
     if (code && code.length > 20) {
         return { ok: false, error: "code must be at most 20 characters" };
     }
-    return { ok: true, value: { code, name } };
+    if (amount !== null && (!Number.isFinite(amount) || amount < 1000 || amount > 500000)) {
+        return { ok: false, error: "amount must be from 1000 to 500000" };
+    }
+    if (rawSlug && rawSlug.length > 140) {
+        return { ok: false, error: "slug must be at most 140 characters" };
+    }
+    const slug = rawSlug || buildProductSlug(name, code);
+    return { ok: true, value: { code, name, amount, slug } };
 }
 
 function validDate(value: string): boolean {
@@ -118,10 +157,16 @@ export function parseBill(b: Record<string, unknown>): Parsed<BillInput> {
             return { ok: false, error: "Each item must be an object" };
         }
         const item = rawItem as Record<string, unknown>;
+        const productId = item.productId === null || item.productId === undefined || item.productId === ""
+            ? null
+            : Number(item.productId);
         const productName = text(item.productName);
         const productCode = text(item.productCode);
         const imei = text(item.imei);
         const amount = Number(item.amount);
+        if (productId !== null && (!Number.isInteger(productId) || productId < 1)) {
+            return { ok: false, error: "Each productId must be a positive integer" };
+        }
         if (!productName || productName.length > 100) {
             return { ok: false, error: "Each productName is required (max 100 characters)" };
         }
@@ -138,7 +183,7 @@ export function parseBill(b: Record<string, unknown>): Parsed<BillInput> {
         if (!Number.isFinite(amount) || amount < 1000 || amount > 500000) {
             return { ok: false, error: "Each item amount must be from 1000 to 500000" };
         }
-        items.push({ productCode, productName, imei, amount });
+        items.push({ productId, productCode, productName, imei, amount });
     }
 
     const total = items.reduce((sum, item) => sum + item.amount, 0);

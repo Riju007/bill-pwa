@@ -54,7 +54,7 @@ export async function handleBills(request: Request, env: Env): Promise<Response 
                     WHERE id = ?`,
                 ).bind(billId).all(),
                 env.DB.prepare(
-                    `SELECT product_code AS productCode, product_name AS productName, imei, amount
+                    `SELECT product_id AS productId, product_code AS productCode, product_name AS productName, imei, amount
                     FROM bill_items
                     WHERE bill_id = ?
                     ORDER BY id`,
@@ -118,9 +118,9 @@ export async function handleBills(request: Request, env: Env): Promise<Response 
             for (const item of bill.items) {
                 statements.push(
                     env.DB.prepare(
-                        `INSERT INTO bill_items (bill_id, product_code, product_name, imei, amount)
-                        VALUES (?, ?, ?, ?, ?)`,
-                    ).bind(billId, item.productCode, item.productName, item.imei, item.amount),
+                        `INSERT INTO bill_items (bill_id, product_id, product_code, product_name, imei, amount)
+                        VALUES (?, ?, ?, ?, ?, ?)`,
+                    ).bind(billId, item.productId, item.productCode, item.productName, item.imei, item.amount),
                 );
             }
             await env.DB.batch(statements);
@@ -190,12 +190,12 @@ export async function handleBills(request: Request, env: Env): Promise<Response 
             for (const item of bill.items) {
                 statements.push(
                     env.DB.prepare(
-                        `INSERT INTO bill_items (bill_id, product_code, product_name, imei, amount)
+                        `INSERT INTO bill_items (bill_id, product_id, product_code, product_name, imei, amount)
                         VALUES (
                             (SELECT id FROM bills WHERE bill_no = ? ORDER BY id DESC LIMIT 1),
-                            ?, ?, ?, ?
+                            ?, ?, ?, ?, ?
                         )`,
-                    ).bind(bill.billNo, item.productCode, item.productName, item.imei, item.amount),
+                    ).bind(bill.billNo, item.productId, item.productCode, item.productName, item.imei, item.amount),
                 );
             }
 
@@ -210,45 +210,42 @@ export async function handleBills(request: Request, env: Env): Promise<Response 
 
         if (request.method === "GET") {
             const q = url.searchParams.get("q")?.trim();
-            const pageParam = url.searchParams.get("page");
             const base = `SELECT b.id, b.bill_no AS billNo, b.bill_date AS billDate,
                     b.due_date AS dueDate, b.customer_name AS customerName,
                     b.customer_mobile AS customerMobile, b.paid,
+                    b.created_at AS createdAt,
                     COALESCE(SUM(bi.amount), 0) AS total,
                     MAX(COALESCE(SUM(bi.amount), 0) - b.paid, 0) AS due
                 FROM bills b
                 LEFT JOIN bill_items bi ON bi.bill_id = b.id`;
-            if (pageParam !== null) {
-                if (!/^[1-9]\d*$/.test(pageParam) || !Number.isSafeInteger(Number(pageParam))) {
-                    return json({ error: "page must be a positive integer" }, 400);
-                }
-                const pageSize = 10;
-                const filter = q
-                    ? " WHERE b.bill_no LIKE ? OR b.customer_name LIKE ? OR b.customer_mobile = ?"
-                    : "";
-                const filterValues = q ? [`%${q}%`, `%${q}%`, q] : [];
-                const count = await env.DB
-                    .prepare(`SELECT COUNT(*) AS total FROM bills b${filter}`)
+            const filter = q
+                ? " WHERE b.bill_no LIKE ? OR b.customer_name LIKE ? OR b.customer_mobile = ?"
+                : "";
+            const filterValues = q ? [`%${q}%`, `%${q}%`, q] : [];
+            if (url.searchParams.get("all") === "true") {
+                const { results } = await env.DB
+                    .prepare(`${base}${filter} GROUP BY b.id ORDER BY b.created_at DESC, b.id DESC LIMIT 100`)
                     .bind(...filterValues)
                     .all();
-                const total = Number(count.results[0]?.total ?? 0);
-                const pageCount = Math.max(1, Math.ceil(total / pageSize));
-                const page = Math.min(Number(pageParam), pageCount);
-                const { results } = await env.DB
-                    .prepare(`${base}${filter} GROUP BY b.id ORDER BY b.id DESC LIMIT ? OFFSET ?`)
-                    .bind(...filterValues, pageSize, (page - 1) * pageSize)
-                    .all();
-                return json({ items: results, page, pageSize, total, pageCount });
+                return json(results);
             }
-            const stmt = q
-                ? env.DB.prepare(
-                    `${base}
-                    WHERE b.bill_no LIKE ? OR b.customer_name LIKE ? OR b.customer_mobile = ?
-                    GROUP BY b.id ORDER BY b.id DESC LIMIT 100`,
-                ).bind(`%${q}%`, `%${q}%`, q)
-                : env.DB.prepare(`${base} GROUP BY b.id ORDER BY b.id DESC LIMIT 100`);
-            const { results } = await stmt.all();
-            return json(results);
+            const pageParam = url.searchParams.get("page") ?? "1";
+            if (!/^[1-9]\d*$/.test(pageParam) || !Number.isSafeInteger(Number(pageParam))) {
+                return json({ error: "page must be a positive integer" }, 400);
+            }
+            const pageSize = 10;
+            const count = await env.DB
+                .prepare(`SELECT COUNT(*) AS total FROM bills b${filter}`)
+                .bind(...filterValues)
+                .all();
+            const total = Number(count.results[0]?.total ?? 0);
+            const pageCount = Math.max(1, Math.ceil(total / pageSize));
+            const page = Math.min(Number(pageParam), pageCount);
+            const { results } = await env.DB
+                .prepare(`${base}${filter} GROUP BY b.id ORDER BY b.created_at DESC, b.id DESC LIMIT ? OFFSET ?`)
+                .bind(...filterValues, pageSize, (page - 1) * pageSize)
+                .all();
+            return json({ items: results, page, pageSize, total, pageCount });
         }
 
         return json({ error: "Method not allowed" }, 405);

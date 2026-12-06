@@ -34,7 +34,7 @@ docs/log.md                Owner's learning notes
 worker-configuration.d.ts  Generated Worker types; do not edit by hand
 ```
 
-The user-facing **Items** page lists `bill_items` records and their associated bill/customer data. The separate `products` table and `/api/products` handlers are retained for catalog/suggestion functionality; do not confuse catalog products with billed line items.
+The user-facing **Items** page (`public/pages/items.html`) lists `bill_items` records and their associated bill/customer data. The separate **Products** page (`public/pages/products.html`), backed by the `products` table and `/api/products` handlers, manages the product catalog (and feeds dashboard overview and billing suggestions); do not confuse catalog products with billed line items.
 
 ## Local development and checks
 
@@ -44,7 +44,10 @@ npx wrangler d1 migrations apply bill-pwa-db --local
 npx wrangler dev                 # http://127.0.0.1:8787
 npm test                         # Worker tests, then browser tests
 npm run test:worker
+npm run test:coverage            # Worker unit tests with V8 coverage
 npm run test:browser
+npm run lint                     # ESLint across src/, public/, and tests/
+npm run typecheck                # TypeScript typecheck (tsc --noEmit)
 npx playwright install chromium  # only if Playwright reports Chromium is missing
 npx wrangler types               # regenerate Worker types after binding changes
 ```
@@ -67,7 +70,7 @@ Local D1 data is under `.wrangler/` and is separate from production. Do not appl
 - Parameterize SQL with `env.DB.prepare(...).bind(...)`; never interpolate user input into SQL.
 - Use `env.DB.batch([...])` for related multi-row writes.
 - Keep API JSON camelCase and SQL columns snake_case, aliased in queries.
-- Customer, bill, and item directory UIs use server-side pagination (10 rows per page). Paginated APIs return `{ items, page, pageSize, total, pageCount }`; preserve this shape when changing list APIs.
+- Customer, bill, item, product, overview, and added-item list UIs paginate at 10 rows per page and order latest-created records first (`created_at DESC`). Paginated APIs default to `page=1` with `{ items, page, pageSize, total, pageCount }` (pass `?all=true` for form dropdown lookups).
 - `/api/items` represents bill line items joined to bills, not rows in the product catalog. Item details should retain their bill and customer association.
 - When changing an API response, update the matching browser fixture in `tests/server.mjs` and add/update Worker and browser tests as applicable.
 
@@ -75,7 +78,7 @@ Local D1 data is under `.wrangler/` and is separate from production. Do not appl
 
 - Money is stored as `REAL` rupees by owner decision; do not silently migrate it to paise. Keep calculations consistent.
 - `total` and `due` are derived from bill items and paid amount; they are not stored.
-- Customer and bill data, product names/codes, and bill item data are snapshotted for invoice history.
+- Customer and bill data, product names/codes, and bill item data are snapshotted for invoice history. Products also store optional `amount` and auto-generated/editable `slug` fields; `bill_items.product_id` is an optional `ON DELETE SET NULL` reference when copying from the catalog so products and billed items remain independent.
 - Server validation currently requires a customer, a 10-digit mobile, 15 numeric IMEI digits, unique IMEIs within a bill, item amounts from ₹1,000 to ₹5,00,000, and 1–100 bill items. `paid` cannot exceed the total.
 - Dates are `YYYY-MM-DD`; `created_at` values are UTC ISO timestamps. Amount-in-words uses Indian numbering (lakh/crore).
 - GST/tax logic does not exist. Do not add it without the owner asking and a CA's input.

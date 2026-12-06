@@ -36,17 +36,19 @@ test("loads the PB Ledger shell, page templates, local framework, and install ic
     expect(manifest.short_name).toBe("PB Ledger");
     expect((await page.request.get("/css/app.css")).ok()).toBeTruthy();
     expect((await page.request.get("/icons/pb-ledger.svg")).ok()).toBeTruthy();
-    for (const pageName of ["dashboard", "billing", "bills", "customers", "products"]) {
+    for (const pageName of ["dashboard", "billing", "bills", "customers", "items", "products"]) {
         expect((await page.request.get(`/pages/${pageName}.html`)).ok()).toBeTruthy();
     }
     const productPageResponse = await page.request.get("/pages/products.html");
     expect(productPageResponse.ok()).toBeTruthy();
     expect(await productPageResponse.text()).toContain('id="page-products"');
     await expect(page.locator("#page-dashboard")).toBeAttached();
+    await expect(page.locator("#page-items")).toBeAttached();
     await expect(page.locator("#page-products")).toBeAttached();
-    await expect(page.locator("#latest-products")).toHaveCount(0);
-    await expect(page.locator('.sidebar .nav-button[data-page="products"]')).toHaveText("Items");
-    await expect(page.locator("#new-product-button")).toHaveCount(0);
+    await expect(page.locator("#latest-products")).toBeVisible();
+    await expect(page.locator('.sidebar .nav-button[data-page="items"]')).toHaveText("Items");
+    await expect(page.locator('.sidebar .nav-button[data-page="products"]')).toHaveText("Products");
+    await expect(page.locator("#new-product-button")).toBeAttached();
     const sidebarToggle = page.locator("#sidebar-toggle");
     await expect(sidebarToggle).toHaveAttribute("aria-expanded", "true");
     await sidebarToggle.click();
@@ -86,7 +88,7 @@ test("loads the PB Ledger shell, page templates, local framework, and install ic
     expect(await page.evaluate(() => document.fonts.check('600 16px "Noto Sans"'))).toBeTruthy();
     expect(await page.locator("body").evaluate((body) => getComputedStyle(body).fontFamily)).toContain('"Noto Sans"');
     const wordExamples = await page.evaluate(() => {
-        const billPdf = (window as Window & { BillPdf: { amountInWords: (value: number) => string } }).BillPdf;
+        const billPdf = (window as unknown as Window & { BillPdf: { amountInWords: (value: number) => string } }).BillPdf;
         return [
             billPdf.amountInWords(102000),
             billPdf.amountInWords(1250.5),
@@ -102,12 +104,12 @@ test("loads the PB Ledger shell, page templates, local framework, and install ic
 
 test("lists billed items with pagination and shows their customer and bill details", async ({ page }) => {
     await page.goto("/");
-    await page.locator('.sidebar [data-page="products"]').click();
+    await page.locator('.sidebar [data-page="items"]').click();
 
     await expect(page.locator("#item-list tr")).toHaveCount(10);
     await expect(page.locator("#item-page-status")).toContainText("Page 1 of 5");
-    await expect(page.locator("#new-product-button")).toHaveCount(0);
-    await expect(page.locator("#page-products thead th")).toHaveText(["Item name", "Product code", "IMEI number", "Amount (₹)"]);
+    await expect(page.locator("#page-items #new-product-button")).toHaveCount(0);
+    await expect(page.locator("#page-items thead th")).toHaveText(["Item name", "Product code", "IMEI number", "Amount (₹)"]);
     await page.getByRole("button", { name: "View Second Phone item details" }).click();
     await expect(page.locator("#item-detail-dialog")).toBeVisible();
     await expect(page.locator("#item-detail-content")).toContainText("Second Phone");
@@ -126,7 +128,9 @@ test("adds, edits, and deletes manually entered bill items", async ({ page }) =>
     await expect(page.locator("#item-rows .item-row")).toHaveCount(0);
 
     await page.locator("#add-item").click();
-    await expect(page.locator("#item-rows select")).toHaveCount(0);
+    await expect(page.locator('#item-rows select[data-field="productId"]')).toHaveCount(1);
+    await expect(page.locator('#item-rows [data-select-trigger="productId"]')).toBeVisible();
+    await expect(page.locator('#item-rows select[data-field="productId"]')).not.toHaveAttribute("required", "");
     const fields = [
         page.locator('#item-rows input[data-field="productName"]'),
         page.locator('#item-rows input[data-field="productCode"]'),
@@ -246,7 +250,7 @@ test("announces validation errors inline", async ({ page }) => {
 
     await expect(page.locator("#form-message")).toHaveText("Please correct the highlighted fields.");
     await expect(page.locator("#form-message")).toHaveAttribute("role", "alert");
-    await expect(page.locator("#customer-select").locator("..").locator(".field-error")).toBeVisible();
+    await expect(page.locator("#customer-select-error")).toBeVisible();
 });
 
 test("previews a draft and downloads a readable PDF", async ({ page }) => {
@@ -254,7 +258,11 @@ test("previews a draft and downloads a readable PDF", async ({ page }) => {
     await page.getByRole("button", { name: "Create new bill" }).click();
     await page.locator("#bill-number").fill("DRAFT-100");
     await page.locator("#bill-date").fill("2026-11-24");
-    await page.locator("#customer-select").selectOption("1");
+    await page.locator("#customer-select-trigger").click();
+    const customerMenu = page.locator("#customer-select").locator("..").locator(".custom-select-menu");
+    await expect(customerMenu).toBeVisible();
+    expect(await customerMenu.evaluate((el) => getComputedStyle(el).borderRadius)).not.toBe("0px");
+    await customerMenu.getByRole("option", { name: /Sample Customer/ }).click();
     await page.locator("#add-item").click();
     await page.locator('.item-row input[data-field="productName"]').fill("Sample Phone");
     await page.locator('.item-row input[data-field="productCode"]').fill("P001");
@@ -371,7 +379,7 @@ test("downloads the PDF without opening an unattached email draft when file shar
     });
     const downloadPromise = page.waitForEvent("download");
     const result = await page.evaluate(async () => {
-        const pdfWindow = window as Window & {
+        const pdfWindow = window as unknown as Window & {
             BillPdf: { share: (bill: Record<string, unknown>) => Promise<string> };
         };
         return pdfWindow.BillPdf.share({
@@ -415,7 +423,7 @@ test("expands the PDF bill-to block for long addresses", async ({ page }) => {
             autoTable(this: unknown, options: { startY: number }): unknown;
             save(this: unknown, ...args: unknown[]): unknown;
         };
-        const pdfWindow = window as Window & {
+        const pdfWindow = window as unknown as Window & {
             jspdf: { jsPDF: { API: PdfApi } };
             BillPdf: { download: (bill: Record<string, unknown>) => Promise<void> };
         };
@@ -455,6 +463,40 @@ test("expands the PDF bill-to block for long addresses", async ({ page }) => {
 });
 
 test("creates a customer from the directory and shows a confirmation", async ({ page }) => {
+    const directoryCustomers: Array<{
+        id: number;
+        code?: string;
+        name: string;
+        mobile: string;
+        address?: string;
+        createdAt: string;
+    }> = [{
+        id: 1,
+        code: "C001",
+        name: "Sample Customer",
+        mobile: "9876543210",
+        address: "Example Road",
+        createdAt: "2026-11-23T12:00:00.000Z",
+    }];
+    await page.route(/\/api\/customers(?:\?|$)/, async (route) => {
+        const request = route.request();
+        const url = new URL(request.url());
+        if (request.method() === "POST") {
+            const draft = request.postDataJSON() as { code?: string; name: string; mobile: string; address?: string };
+            const saved = { id: directoryCustomers.length + 1, createdAt: "2026-12-06T12:00:00.000Z", ...draft };
+            directoryCustomers.push(saved);
+            await route.fulfill({ status: 201, json: saved });
+            return;
+        }
+        const results = [...directoryCustomers].reverse();
+        if (url.searchParams.get("all") === "true") {
+            await route.fulfill({ json: results });
+            return;
+        }
+        await route.fulfill({
+            json: { items: results, page: 1, pageSize: 10, total: results.length, pageCount: 1 },
+        });
+    });
     await page.goto("/");
     await page.locator('.sidebar [data-page="customers"]').click();
     await page.locator("#new-customer-button").click();
@@ -472,7 +514,8 @@ test("creates a customer from the directory and shows a confirmation", async ({ 
     await expect(page.locator("#customer-list")).toContainText("New Customer Test");
     await expect(page.locator("#toast-region .app-toast")).toContainText("Customer saved successfully.");
     await page.locator('.sidebar [data-page="create"]').click();
-    await expect(page.locator("#customer-select")).toContainText("New Customer Test");
+    await page.locator("#customer-select-trigger").click();
+    await expect(page.locator("#customer-select").locator("..").locator(".custom-select-menu")).toContainText("New Customer Test");
 });
 
 test("customer names open a detail popup with the creation date", async ({ page }) => {
@@ -538,7 +581,9 @@ test("customer directory paginates results and resets pagination for search", as
     await page.locator("#customer-search").fill("Pagination Customer 12");
     await expect(page.locator("#customer-list tr")).toHaveCount(1);
     await expect(page.locator("#customer-page-status")).toContainText("Page 1 of 1");
-    await expect(page.locator("#customer-pagination")).toBeHidden();
+    await expect(page.locator("#customer-pagination")).toBeVisible();
+    await expect(page.locator("#customer-previous-page")).toBeDisabled();
+    await expect(page.locator("#customer-next-page")).toBeDisabled();
 });
 
 test("all bills directory paginates results and resets pagination for search", async ({ page }) => {
@@ -609,6 +654,10 @@ test("refreshes the bill summary when editing a saved bill", async ({ page }) =>
 
     await expect(page.locator("#create-title")).toHaveText("Edit bill INV-40");
     await expect(page.locator("#item-count")).toHaveText("40");
+    await expect(page.locator("#added-items-body tr")).toHaveCount(10);
+    await expect(page.locator("#added-items-page-status")).toContainText("Page 1 of 4");
+    await page.locator("#added-items-next-page").click();
+    await expect(page.locator("#added-items-page-status")).toContainText("Page 2 of 4");
     await expect(page.locator("#bill-total")).toHaveText("₹48,000.00");
     await expect(page.locator("#paid-amount")).toHaveValue("10000");
     await expect(page.locator("#bill-due")).toHaveText("₹38,000.00");
@@ -617,7 +666,8 @@ test("refreshes the bill summary when editing a saved bill", async ({ page }) =>
 test("keeps a saved bill on the billing page and shows PDF actions only while unchanged", async ({ page }) => {
     await page.goto("/");
     await page.getByRole("button", { name: "Create a bill" }).click();
-    await page.locator("#customer-select").selectOption("1");
+    await page.locator("#customer-select-trigger").click();
+    await page.locator("#customer-select").locator("..").locator(".custom-select-menu").getByRole("option", { name: /Sample Customer/ }).click();
     const billNo = await page.locator("#bill-number").inputValue();
     await page.locator("#add-item").click();
     await page.locator('#item-rows input[data-field="productName"]').fill("Saved Phone");
@@ -693,4 +743,251 @@ test("suggests saved product names and codes below their inputs without restrict
     expect(Math.abs(codePopupBounds!.x - codeInputBounds!.x)).toBeLessThan(1);
     await productCode.fill("CUSTOM-CODE");
     await expect(productCode).toHaveValue("CUSTOM-CODE");
+});
+
+test("lists catalog products with pagination, search, details, and overview entries", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.locator("#latest-products .latest-entry")).toHaveCount(10);
+    await expect(page.locator("#latest-products")).toContainText("Saved Item 11");
+    await expect(page.locator("#latest-products-page-status")).toContainText("Page 1 of 2");
+    await page.locator("#latest-products-next-page").click();
+    await expect(page.locator("#latest-products .latest-entry")).toHaveCount(1);
+    await expect(page.locator("#latest-products")).toContainText("Sample Phone");
+    await expect(page.locator("#latest-products-page-status")).toContainText("Page 2 of 2");
+
+    await page.locator('.sidebar [data-page="products"]').click();
+    await expect(page.locator("#page-products")).toHaveClass(/active/);
+    await expect(page.locator("#page-products thead th")).toHaveText([
+        "",
+        "Product name",
+        "Product code",
+        "Amount (₹)",
+        "Slug",
+        "Actions",
+    ]);
+    await expect(page.locator("#product-list tr")).toHaveCount(10);
+    await expect(page.locator("#product-page-status")).toContainText("Page 1 of 2");
+    await expect(page.locator("#product-previous-page")).toBeDisabled();
+
+    await page.locator("#product-next-page").click();
+    await expect(page.locator("#product-list tr")).toHaveCount(1);
+    await expect(page.locator("#product-list")).toContainText("Sample Phone");
+    await expect(page.locator("#product-list")).toContainText("₹15,000.00");
+    await expect(page.locator("#product-list")).toContainText("sample-phone-p001");
+    await expect(page.locator("#product-page-status")).toContainText("Page 2 of 2");
+
+    await page.getByRole("button", { name: "View details for Sample Phone" }).click();
+    await expect(page.locator("#product-detail-dialog")).toBeVisible();
+    await expect(page.locator("#product-detail-content")).toContainText("P001");
+    await expect(page.locator("#product-detail-content")).toContainText("Sample Phone");
+    await expect(page.locator("#product-detail-content")).toContainText("₹15,000.00");
+    await expect(page.locator("#product-detail-content")).toContainText("sample-phone-p001");
+    await page.locator('#product-detail-dialog [data-close-dialog="product-detail-dialog"]').click();
+
+    await page.locator("#product-search").fill("Saved Item 10");
+    await expect(page.locator("#product-list tr")).toHaveCount(1);
+    await expect(page.locator("#product-list")).toContainText("Saved Item 10");
+    await expect(page.locator("#product-pagination")).toBeVisible();
+    await expect(page.locator("#product-page-status")).toContainText("Page 1 of 1");
+    await expect(page.locator("#product-previous-page")).toBeDisabled();
+    await expect(page.locator("#product-next-page")).toBeDisabled();
+});
+
+test("creates, edits, and deletes products in the catalog", async ({ page }) => {
+    const catalog: Array<{ id: number; code: string | null; name: string; amount: number | null; slug: string | null }> = [];
+    let nextId = 1;
+    const buildSlug = (name: string, code: string | null) =>
+        [name, code].filter(Boolean).join("-").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || null;
+    await page.route(/\/api\/products(?:\/|\?|$)/, async (route) => {
+        const request = route.request();
+        const url = new URL(request.url());
+        const detailMatch = /^\/api\/products\/(\d+)$/.exec(url.pathname);
+        if (detailMatch) {
+            const id = Number(detailMatch[1]);
+            const index = catalog.findIndex((entry) => entry.id === id);
+            if (request.method() === "GET") {
+                await route.fulfill({ status: index >= 0 ? 200 : 404, json: index >= 0 ? catalog[index] : { error: "Product not found" } });
+                return;
+            }
+            if (request.method() === "PUT") {
+                const draft = request.postDataJSON() as { code?: string; name: string; amount?: string | number; slug?: string };
+                const name = draft.name.trim();
+                const code = draft.code?.trim() || null;
+                const amount = draft.amount !== undefined && String(draft.amount).trim() !== "" ? Number(draft.amount) : null;
+                const slug = draft.slug?.trim() || buildSlug(name, code);
+                catalog[index] = { id, code, name, amount, slug };
+                await route.fulfill({ json: catalog[index] });
+                return;
+            }
+            if (request.method() === "DELETE") {
+                catalog.splice(index, 1);
+                await route.fulfill({ status: 204, body: "" });
+                return;
+            }
+        }
+        if (request.method() === "POST") {
+            const draft = request.postDataJSON() as { code?: string; name: string; amount?: string | number; slug?: string };
+            const name = draft.name.trim();
+            const code = draft.code?.trim() || null;
+            const amount = draft.amount !== undefined && String(draft.amount).trim() !== "" ? Number(draft.amount) : null;
+            const slug = draft.slug?.trim() || buildSlug(name, code);
+            const saved = { id: nextId++, code, name, amount, slug };
+            catalog.push(saved);
+            await route.fulfill({ status: 201, json: saved });
+            return;
+        }
+        const results = [...catalog].reverse();
+        const pageParam = url.searchParams.get("page");
+        if (pageParam) {
+            await route.fulfill({
+                json: { items: results, page: 1, pageSize: 10, total: results.length, pageCount: 1 },
+            });
+            return;
+        }
+        await route.fulfill({ json: results });
+    });
+
+    await page.goto("/");
+    await expect(page.locator("#latest-products")).toContainText("No products saved yet.");
+    await page.locator('.sidebar [data-page="products"]').click();
+    await expect(page.locator("#product-list")).toContainText("No products have been saved yet.");
+
+    await page.locator("#new-product-button").click();
+    await expect(page.locator("#product-dialog")).toBeVisible();
+    await page.locator("#save-product-button").click();
+    await expect(page.locator("#new-product-name")).toHaveAttribute("aria-invalid", "true");
+
+    await page.locator("#new-product-name").fill("Nova Pro");
+    await page.locator("#new-product-code").fill("NP-01");
+    await page.locator("#new-product-amount").fill("24999");
+    await page.locator("#save-product-button").click();
+
+    await expect(page.locator("#product-dialog")).not.toBeVisible();
+    await expect(page.locator("#product-list")).toContainText("Nova Pro");
+    await expect(page.locator("#product-list")).toContainText("NP-01");
+    await expect(page.locator("#product-list")).toContainText("₹24,999.00");
+    await expect(page.locator("#product-list")).toContainText("nova-pro-np-01");
+    await expect(page.locator("#toast-region .app-toast")).toContainText("Product saved successfully.");
+
+    await page.getByRole("button", { name: "Edit Nova Pro" }).click();
+    await expect(page.locator("#product-dialog")).toBeVisible();
+    await expect(page.locator("#new-product-amount")).toHaveValue("24999");
+    await expect(page.locator("#new-product-slug")).toHaveValue("nova-pro-np-01");
+    await page.locator("#new-product-name").fill("Nova Pro Max");
+    await page.locator("#new-product-code").fill("NPM-01");
+    await page.locator("#new-product-amount").fill("29999");
+    await page.locator("#new-product-slug").fill("");
+    await page.locator("#save-product-button").click();
+
+    await expect(page.locator("#product-dialog")).not.toBeVisible();
+    await expect(page.locator("#product-list")).toContainText("Nova Pro Max");
+    await expect(page.locator("#product-list")).toContainText("NPM-01");
+    await expect(page.locator("#product-list")).toContainText("₹29,999.00");
+    await expect(page.locator("#product-list")).toContainText("nova-pro-max-npm-01");
+
+    await page.getByRole("button", { name: "Delete Nova Pro Max" }).click();
+    await expect(page.locator("#confirm-dialog")).toBeVisible();
+    await page.locator("#accept-confirm").click();
+
+    await expect(page.locator("#product-list")).toContainText("No products have been saved yet.");
+    await expect(page.locator("#toast-region .app-toast").last()).toContainText("Product deleted.");
+});
+
+test("populates bill item fields from the available product dropdown while keeping edits independent", async ({ page }) => {
+    type SavedBillPayload = { items?: Array<{ productId: number | null; productName: string; productCode: string; amount: number }> };
+    let savedPayload = null as SavedBillPayload | null;
+    await page.route("**/api/bills", async (route) => {
+        if (route.request().method() === "POST") {
+            savedPayload = route.request().postDataJSON() as typeof savedPayload;
+            await route.fulfill({ status: 201, json: { id: 9, billNo: "INV-DROPDOWN", ...savedPayload } });
+            return;
+        }
+        await route.continue();
+    });
+
+    await page.goto("/");
+    await page.getByRole("button", { name: "Create a bill" }).click();
+    await page.locator("#customer-select-trigger").click();
+    await page.locator("#customer-select").locator("..").locator(".custom-select-menu").getByRole("option", { name: /Sample Customer/ }).click();
+    await page.locator("#add-item").click();
+
+    const productTrigger = page.locator('#item-rows [data-select-trigger="productId"]');
+    const productMenu = page.locator('#item-rows .custom-select-menu');
+    await productTrigger.click();
+    await expect(productMenu).toBeVisible();
+    expect(await productMenu.evaluate((el) => getComputedStyle(el).borderRadius)).not.toBe("0px");
+    await expect(productMenu).toContainText("sample-phone-p001");
+    await productMenu.getByRole("option", { name: "sample-phone-p001" }).click();
+
+    await expect(page.locator('#item-rows input[data-field="productName"]')).toHaveValue("Sample Phone");
+    await expect(page.locator('#item-rows input[data-field="productCode"]')).toHaveValue("P001");
+    await expect(page.locator('#item-rows input[data-field="amount"]')).toHaveValue("15000");
+
+    await page.locator('#item-rows input[data-field="amount"]').fill("16500");
+    await page.locator('#item-rows input[data-field="imei"]').fill("123456789012345");
+    await page.locator("#item-rows .draft-action.accept").click();
+    await page.locator("#save-button").click();
+
+    await expect(page.locator("#save-button")).toHaveText("Update bill");
+    expect(savedPayload?.items).toEqual([{
+        productId: 1,
+        productName: "Sample Phone",
+        productCode: "P001",
+        imei: "123456789012345",
+        amount: 16500,
+    }]);
+});
+
+test("bulk deletes selected products from the catalog", async ({ page }) => {
+    const catalog = [
+        { id: 1, code: "P001", name: "Phone One", amount: 12000, slug: "phone-one-p001" },
+        { id: 2, code: "P002", name: "Phone Two", amount: 15000, slug: "phone-two-p002" },
+        { id: 3, code: "P003", name: "Phone Three", amount: 18000, slug: "phone-three-p003" },
+    ];
+    await page.route(/\/api\/products(?:\/|\?|$)/, async (route) => {
+        const request = route.request();
+        const url = new URL(request.url());
+        if (url.pathname === "/api/products/bulk-delete" && request.method() === "POST") {
+            const { ids } = request.postDataJSON() as { ids: number[] };
+            let deletedCount = 0;
+            for (const id of ids) {
+                const index = catalog.findIndex((entry) => entry.id === id);
+                if (index >= 0) {
+                    catalog.splice(index, 1);
+                    deletedCount++;
+                }
+            }
+            await route.fulfill({ json: { deletedCount } });
+            return;
+        }
+        const results = [...catalog].reverse();
+        if (url.searchParams.get("all") === "true") {
+            await route.fulfill({ json: results });
+            return;
+        }
+        await route.fulfill({
+            json: { items: results, page: 1, pageSize: 10, total: results.length, pageCount: 1 },
+        });
+    });
+
+    await page.goto("/");
+    await page.locator('.sidebar [data-page="products"]').click();
+    await expect(page.locator("#bulk-delete-products-button")).toBeHidden();
+
+    await page.getByRole("checkbox", { name: "Select Phone Three" }).check();
+    await page.getByRole("checkbox", { name: "Select Phone One" }).check();
+    await expect(page.locator("#bulk-delete-products-button")).toBeVisible();
+    await expect(page.locator("#bulk-delete-products-button")).toContainText("Delete selected (2)");
+
+    await page.locator("#bulk-delete-products-button").click();
+    await expect(page.locator("#confirm-dialog")).toBeVisible();
+    await page.locator("#accept-confirm").click();
+
+    await expect(page.locator("#product-list tr")).toHaveCount(1);
+    await expect(page.locator("#product-list")).toContainText("Phone Two");
+    await expect(page.locator("#bulk-delete-products-button")).toBeHidden();
+    await expect(page.locator("#toast-region .app-toast").last()).toContainText("2 products deleted.");
+
+    await page.locator("#select-all-products").check();
+    await expect(page.locator("#bulk-delete-products-button")).toContainText("Delete selected (1)");
 });

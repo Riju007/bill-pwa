@@ -13,13 +13,15 @@ const customer = {
     createdAt: "2026-11-23T12:00:00.000Z",
 };
 const customers = [customer];
-const product = { id: 1, code: "P001", name: "Sample Phone" };
+const product = { id: 1, code: "P001", name: "Sample Phone", amount: 15000, slug: "sample-phone-p001" };
 const products = [
     product,
     ...Array.from({ length: 10 }, (_, index) => ({
         id: index + 2,
         code: `P${String(index + 2).padStart(3, "0")}`,
         name: `Saved Item ${index + 2}`,
+        amount: 12000 + index * 500,
+        slug: `saved-item-${index + 2}-p${String(index + 2).padStart(3, "0")}`,
     })),
 ];
 const bill = {
@@ -130,6 +132,28 @@ function json(response, value, status = 200) {
     response.end(JSON.stringify(value));
 }
 
+function buildProductSlug(name, code) {
+    const slug = [name, code]
+        .filter(Boolean)
+        .join("-")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 140)
+        .replace(/-+$/g, "");
+    return slug || null;
+}
+
+function parseProductDraft(draft) {
+    const name = draft.name?.trim();
+    const code = draft.code?.trim() || null;
+    const rawAmount = draft.amount;
+    const hasAmount = rawAmount !== null && rawAmount !== undefined && String(rawAmount).trim() !== "";
+    const amount = hasAmount ? Number(rawAmount) : null;
+    const slug = draft.slug?.trim() || buildProductSlug(name, code);
+    return { name, code, amount, slug };
+}
+
 const server = createServer(async (request, response) => {
     const url = new URL(request.url, "http://127.0.0.1:4173");
     if (url.pathname === "/api/auth/session") {
@@ -168,60 +192,121 @@ const server = createServer(async (request, response) => {
         return;
     }
     if (url.pathname === "/api/customers" && request.method === "GET") {
-        const pageValue = url.searchParams.get("page");
-        if (pageValue !== null) {
-            const requestedPage = Number(pageValue);
-            if (!Number.isSafeInteger(requestedPage) || requestedPage < 1) {
-                json(response, { error: "page must be a positive integer" }, 400);
-                return;
-            }
-            const query = url.searchParams.get("q")?.trim().toLowerCase();
-            const matches = customers.filter((entry) => !query
+        const query = url.searchParams.get("q")?.trim().toLowerCase();
+        const matches = [...customers]
+            .reverse()
+            .filter((entry) => !query
                 || entry.code === query
                 || entry.mobile === query
                 || entry.name.toLowerCase().includes(query));
-            const pageSize = 10;
-            const pageCount = Math.max(1, Math.ceil(matches.length / pageSize));
-            const page = Math.min(requestedPage, pageCount);
-            json(response, {
-                items: matches.slice((page - 1) * pageSize, page * pageSize),
-                page,
-                pageSize,
-                total: matches.length,
-                pageCount,
-            });
+        if (url.searchParams.get("all") === "true") {
+            json(response, matches.slice(0, 100));
             return;
         }
-        json(response, customers);
+        const pageValue = url.searchParams.get("page") ?? "1";
+        const requestedPage = Number(pageValue);
+        if (!/^[1-9]\d*$/.test(pageValue) || !Number.isSafeInteger(requestedPage)) {
+            json(response, { error: "page must be a positive integer" }, 400);
+            return;
+        }
+        const pageSize = 10;
+        const pageCount = Math.max(1, Math.ceil(matches.length / pageSize));
+        const page = Math.min(requestedPage, pageCount);
+        json(response, {
+            items: matches.slice((page - 1) * pageSize, page * pageSize),
+            page,
+            pageSize,
+            total: matches.length,
+            pageCount,
+        });
+        return;
+    }
+    if (url.pathname === "/api/products/bulk-delete" && request.method === "POST") {
+        let body = "";
+        for await (const chunk of request) body += chunk;
+        const draft = JSON.parse(body);
+        const ids = Array.isArray(draft.ids) ? draft.ids.map(Number) : [];
+        let deletedCount = 0;
+        for (const id of ids) {
+            const index = products.findIndex((candidate) => candidate.id === id);
+            if (index >= 0) {
+                products.splice(index, 1);
+                deletedCount++;
+            }
+        }
+        json(response, deletedCount > 0 ? { deletedCount } : { error: "No matching products found" }, deletedCount > 0 ? 200 : 404);
         return;
     }
     if (url.pathname === "/api/products") {
+        if (request.method === "POST") {
+            let body = "";
+            for await (const chunk of request) body += chunk;
+            const parsed = parseProductDraft(JSON.parse(body));
+            const saved = {
+                id: products.reduce((max, entry) => Math.max(max, entry.id), 0) + 1,
+                ...parsed,
+            };
+            products.push(saved);
+            json(response, saved, 201);
+            return;
+        }
         const query = url.searchParams.get("q")?.trim().toLowerCase();
         const results = [...products]
             .reverse()
-            .filter((entry) => !query || entry.code.toLowerCase() === query || entry.name.toLowerCase().includes(query));
-        const pageParam = url.searchParams.get("page");
-        if (pageParam) {
-            const pageSize = 10;
-            const pageCount = Math.max(1, Math.ceil(results.length / pageSize));
-            const page = Math.min(Number(pageParam), pageCount);
-            json(response, {
-                items: results.slice((page - 1) * pageSize, page * pageSize),
-                page,
-                pageSize,
-                total: results.length,
-                pageCount,
-            });
-        } else {
+            .filter((entry) => !query
+                || (entry.code || "").toLowerCase() === query
+                || entry.name.toLowerCase().includes(query)
+                || (entry.slug || "").toLowerCase().includes(query));
+        if (url.searchParams.get("all") === "true") {
             json(response, results.slice(0, 100));
+            return;
         }
+        const pageParam = url.searchParams.get("page") ?? "1";
+        const pageSize = 10;
+        const pageCount = Math.max(1, Math.ceil(results.length / pageSize));
+        const page = Math.min(Number(pageParam), pageCount);
+        json(response, {
+            items: results.slice((page - 1) * pageSize, page * pageSize),
+            page,
+            pageSize,
+            total: results.length,
+            pageCount,
+        });
         return;
     }
     const productMatch = /^\/api\/products\/(\d+)$/.exec(url.pathname);
-    if (productMatch && request.method === "GET") {
-        const entry = products.find((candidate) => candidate.id === Number(productMatch[1]));
-        json(response, entry || { error: "Product not found" }, entry ? 200 : 404);
-        return;
+    if (productMatch) {
+        const productId = Number(productMatch[1]);
+        const index = products.findIndex((candidate) => candidate.id === productId);
+        if (request.method === "GET") {
+            const entry = index >= 0 ? products[index] : null;
+            json(response, entry || { error: "Product not found" }, entry ? 200 : 404);
+            return;
+        }
+        if (request.method === "PUT") {
+            if (index < 0) {
+                json(response, { error: "Product not found" }, 404);
+                return;
+            }
+            let body = "";
+            for await (const chunk of request) body += chunk;
+            const parsed = parseProductDraft(JSON.parse(body));
+            products[index] = {
+                id: productId,
+                ...parsed,
+            };
+            json(response, products[index]);
+            return;
+        }
+        if (request.method === "DELETE") {
+            if (index < 0) {
+                json(response, { error: "Product not found" }, 404);
+                return;
+            }
+            products.splice(index, 1);
+            response.writeHead(204).end();
+            return;
+        }
     }
     if (url.pathname === "/api/bills/product-codes") {
         json(response, ["P001", "P002"]);
@@ -232,25 +317,25 @@ const server = createServer(async (request, response) => {
         return;
     }
     if (url.pathname === "/api/bills" && request.method === "GET") {
-        const pageParam = url.searchParams.get("page");
-        if (pageParam) {
-            const query = url.searchParams.get("q")?.trim().toLowerCase();
-            const matches = bills.filter((entry) => !query
-                || entry.billNo.toLowerCase().includes(query)
-                || entry.customerName.toLowerCase().includes(query));
-            const pageSize = 10;
-            const pageCount = Math.max(1, Math.ceil(matches.length / pageSize));
-            const page = Math.min(Number(pageParam), pageCount);
-            json(response, {
-                items: matches.slice((page - 1) * pageSize, page * pageSize),
-                page,
-                pageSize,
-                total: matches.length,
-                pageCount,
-            });
-        } else {
-            json(response, bills);
+        const query = url.searchParams.get("q")?.trim().toLowerCase();
+        const matches = bills.filter((entry) => !query
+            || entry.billNo.toLowerCase().includes(query)
+            || entry.customerName.toLowerCase().includes(query));
+        if (url.searchParams.get("all") === "true") {
+            json(response, matches.slice(0, 100));
+            return;
         }
+        const pageParam = url.searchParams.get("page") ?? "1";
+        const pageSize = 10;
+        const pageCount = Math.max(1, Math.ceil(matches.length / pageSize));
+        const page = Math.min(Number(pageParam), pageCount);
+        json(response, {
+            items: matches.slice((page - 1) * pageSize, page * pageSize),
+            page,
+            pageSize,
+            total: matches.length,
+            pageCount,
+        });
         return;
     }
     if (url.pathname === "/api/items") {

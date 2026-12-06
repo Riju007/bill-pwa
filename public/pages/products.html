@@ -1,42 +1,63 @@
 <section class="page" id="page-products" aria-labelledby="products-title">
-                    <div class="page-heading">
-                        <div>
-                            <p class="eyebrow">Saved items</p>
-                            <h1 id="products-title">Items</h1>
-                            <p class="subtitle">Browse billed items and see the customer and bill linked to each one.</p>
-                        </div>
-                        <div class="list-toolbar directory-toolbar">
-                            <label class="search-box">
-                                <input class="form-control" id="item-search" type="search" placeholder="Search items, customers, or bills…" aria-label="Search items, customers, or bills">
-                            </label>
-                        </div>
-                    </div>
-                    <section class="panel" aria-label="Saved items list">
-                        <div class="panel-header">
-                            <h2>Billed items</h2>
-                            <span class="field-hint" id="item-directory-count" role="status" aria-live="polite"></span>
-                        </div>
-                        <div class="table-wrap">
-                            <table class="items-table">
-                                <thead>
-                                    <tr>
-                                        <th>Item name</th>
-                                        <th>Product code</th>
-                                        <th>IMEI number</th>
-                                        <th>Amount (₹)</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="item-list">
-                                    <tr><td class="empty-state loading" colspan="4">Loading items…</td></tr>
-                                </tbody>
-                            </table>
-                        </div>
-                        <div class="table-pagination" id="item-pagination" aria-label="Item list pagination" hidden>
-                            <span id="item-page-status" role="status" aria-live="polite"></span>
-                            <div>
-                                <button class="button secondary btn" id="item-previous-page" type="button" aria-label="Previous item page">Previous</button>
-                                <button class="button secondary btn" id="item-next-page" type="button" aria-label="Next item page">Next</button>
-                            </div>
-                        </div>
-                    </section>
-                </section>
+    <div class="page-heading">
+        <div>
+            <p class="eyebrow">Catalog</p>
+            <h1 id="products-title">Products</h1>
+            <p class="subtitle">Browse saved products or search by product name or code.</p>
+        </div>
+        <div class="list-toolbar directory-toolbar">
+            <label class="search-box">
+                <input class="form-control" id="product-search" type="search" placeholder="Search products…"
+                    aria-label="Search products">
+            </label>
+            <button class="button primary btn" id="new-product-button" type="button">
+                <i class="bi bi-box-seam" aria-hidden="true"></i>
+                New product
+            </button>
+        </div>
+    </div>
+    <p class="operation-feedback" id="product-feedback" role="status" aria-live="polite"></p>
+    <section class="panel" aria-label="Product list">
+        <div class="panel-header">
+            <h2>Product catalog</h2>
+            <div class="panel-header-actions">
+                <span class="field-hint" id="product-count" role="status" aria-live="polite"></span>
+                <button class="button danger btn" id="bulk-delete-products-button" type="button" hidden>
+                    <i class="bi bi-trash" aria-hidden="true"></i>
+                    Delete selected
+                </button>
+            </div>
+        </div>
+        <div class="table-wrap">
+            <table class="products-table">
+                <thead>
+                    <tr>
+                        <th class="select-col">
+                            <input type="checkbox" id="select-all-products"
+                                aria-label="Select all products on this page">
+                        </th>
+                        <th>Product name</th>
+                        <th>Product code</th>
+                        <th>Amount (₹)</th>
+                        <th>Slug</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="product-list">
+                    <tr>
+                        <td class="empty-state loading" colspan="6">Loading products…</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="table-pagination" id="product-pagination" aria-label="Product list pagination" hidden>
+            <span id="product-page-status" role="status" aria-live="polite"></span>
+            <div>
+                <button class="button secondary btn" id="product-previous-page" type="button"
+                    aria-label="Previous product page">Previous</button>
+                <button class="button secondary btn" id="product-next-page" type="button"
+                    aria-label="Next product page">Next</button>
+            </div>
+        </div>
+    </section>
+</section>

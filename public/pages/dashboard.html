@@ -1,93 +1,122 @@
 <section class="page active" id="page-dashboard" aria-labelledby="dashboard-title">
-                    <div class="page-heading">
-                        <div>
-                            <p class="eyebrow">Your workspace</p>
-                            <h1 id="dashboard-title">Good to see you</h1>
-                            <p class="subtitle">Here is a quick look at your billing activity.</p>
-                        </div>
-                        <button class="button primary btn" type="button" data-go="create">
-                            <i class="bi bi-plus-lg" aria-hidden="true"></i>
-                            Create new bill
-                        </button>
-                    </div>
+    <div class="page-heading">
+        <div>
+            <p class="eyebrow">Your workspace</p>
+            <h1 id="dashboard-title">Good to see you</h1>
+            <p class="subtitle">Here is a quick look at your billing activity.</p>
+        </div>
+        <button class="button primary btn" type="button" data-go="create">
+            <i class="bi bi-plus-lg" aria-hidden="true"></i>
+            Create new bill
+        </button>
+    </div>
 
-                    <div class="stats" aria-live="polite">
-                        <article class="stat-card">
-                            <div>
-                                <div class="stat-top">
-                                    <span class="stat-label">Total billed</span>
-                                    <span class="stat-icon"><i class="bi bi-graph-up-arrow" aria-hidden="true"></i></span>
-                                </div>
-                                <p class="stat-value" id="stat-sales">—</p>
-                                <p class="stat-foot">Across all saved bills</p>
-                            </div>
-                        </article>
-                        <article class="stat-card">
-                            <div>
-                                <div class="stat-top">
-                                    <span class="stat-label">Awaiting payment</span>
-                                    <span class="stat-icon amber"><i class="bi bi-clock-history" aria-hidden="true"></i></span>
-                                </div>
-                                <p class="stat-value" id="stat-due">—</p>
-                                <p class="stat-foot">Outstanding balance</p>
-                            </div>
-                        </article>
-                        <article class="stat-card">
-                            <div>
-                                <div class="stat-top">
-                                    <span class="stat-label">Bills created</span>
-                                    <span class="stat-icon green"><i class="bi bi-receipt-cutoff" aria-hidden="true"></i></span>
-                                </div>
-                                <p class="stat-value" id="stat-count">—</p>
-                                <p class="stat-foot">All time</p>
-                            </div>
-                        </article>
-                    </div>
+    <div class="stats" aria-live="polite">
+        <article class="stat-card">
+            <div>
+                <div class="stat-top">
+                    <span class="stat-label">Total billed</span>
+                    <span class="stat-icon"><i class="bi bi-graph-up-arrow" aria-hidden="true"></i></span>
+                </div>
+                <p class="stat-value" id="stat-sales">—</p>
+                <p class="stat-foot">Across all saved bills</p>
+            </div>
+        </article>
+        <article class="stat-card">
+            <div>
+                <div class="stat-top">
+                    <span class="stat-label">Awaiting payment</span>
+                    <span class="stat-icon amber"><i class="bi bi-clock-history" aria-hidden="true"></i></span>
+                </div>
+                <p class="stat-value" id="stat-due">—</p>
+                <p class="stat-foot">Outstanding balance</p>
+            </div>
+        </article>
+        <article class="stat-card">
+            <div>
+                <div class="stat-top">
+                    <span class="stat-label">Bills created</span>
+                    <span class="stat-icon green"><i class="bi bi-receipt-cutoff" aria-hidden="true"></i></span>
+                </div>
+                <p class="stat-value" id="stat-count">—</p>
+                <p class="stat-foot">All time</p>
+            </div>
+        </article>
+    </div>
 
-                    <section class="panel" aria-labelledby="recent-title">
-                        <div class="panel-header">
-                            <h2 id="recent-title">Recent bills</h2>
-                            <button class="button ghost" type="button" data-go="bills">View all</button>
-                        </div>
-                        <div class="table-wrap">
-                            <table>
-                                <thead>
-                                    <tr>
-                                        <th>Bill number</th>
-                                        <th>Customer</th>
-                                        <th>Date</th>
-                                        <th>Due date</th>
-                                        <th>Total</th>
-                                        <th>Payment</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="recent-bills">
-                                    <tr><td class="empty-state loading" colspan="6">Loading your bills…</td></tr>
-                                </tbody>
-                            </table>
-                        </div>
-                    </section>
+    <section class="panel" aria-labelledby="recent-title">
+        <div class="panel-header">
+            <h2 id="recent-title">Recent bills</h2>
+            <button class="button ghost" type="button" data-go="bills">View all</button>
+        </div>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Bill number</th>
+                        <th>Customer</th>
+                        <th>Date</th>
+                        <th>Due date</th>
+                        <th>Total</th>
+                        <th>Payment</th>
+                    </tr>
+                </thead>
+                <tbody id="recent-bills">
+                    <tr>
+                        <td class="empty-state loading" colspan="6">Loading your bills…</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="table-pagination" id="recent-bills-pagination" aria-label="Recent bills pagination" hidden>
+            <span id="recent-bills-page-status" role="status" aria-live="polite"></span>
+            <div>
+                <button class="button secondary btn" id="recent-bills-previous-page" type="button"
+                    aria-label="Previous recent bills page">Previous</button>
+                <button class="button secondary btn" id="recent-bills-next-page" type="button"
+                    aria-label="Next recent bills page">Next</button>
+            </div>
+        </div>
+    </section>
 
-                    <div class="dashboard-directories">
-                        <section class="panel" aria-labelledby="customer-billing-title">
-                            <div class="panel-header">
-                                <h2 id="customer-billing-title">Customer billing</h2>
-                                <button class="button ghost" type="button" data-go="customers">View all</button>
-                            </div>
-                            <div class="customer-billing-list" id="customer-billing-list" aria-live="polite">
-                                <p class="latest-empty">Loading customer billing…</p>
-                            </div>
-                        </section>
-                        <!-- Product overview temporarily paused; keep for later restoration.
-                        <section class="panel" aria-labelledby="latest-products-title">
-                            <div class="panel-header">
-                                <h2 id="latest-products-title">Latest products</h2>
-                                <button class="button ghost" type="button" data-go="products">View all</button>
-                            </div>
-                            <div class="latest-list" id="latest-products" aria-live="polite">
-                                <p class="latest-empty">Loading products…</p>
-                            </div>
-                        </section>
-                        -->
-                    </div>
-                </section>
+    <div class="dashboard-directories">
+        <section class="panel" aria-labelledby="customer-billing-title">
+            <div class="panel-header">
+                <h2 id="customer-billing-title">Customer billing</h2>
+                <button class="button ghost" type="button" data-go="customers">View all</button>
+            </div>
+            <div class="customer-billing-list" id="customer-billing-list" aria-live="polite">
+                <p class="latest-empty">Loading customer billing…</p>
+            </div>
+            <div class="table-pagination" id="customer-billing-pagination" aria-label="Customer billing pagination"
+                hidden>
+                <span id="customer-billing-page-status" role="status" aria-live="polite"></span>
+                <div>
+                    <button class="button secondary btn" id="customer-billing-previous-page" type="button"
+                        aria-label="Previous customer billing page">Previous</button>
+                    <button class="button secondary btn" id="customer-billing-next-page" type="button"
+                        aria-label="Next customer billing page">Next</button>
+                </div>
+            </div>
+        </section>
+        <section class="panel" aria-labelledby="latest-products-title">
+            <div class="panel-header">
+                <h2 id="latest-products-title">Latest products</h2>
+                <button class="button ghost" type="button" data-go="products">View all</button>
+            </div>
+            <div class="latest-list" id="latest-products" aria-live="polite">
+                <p class="latest-empty">Loading products…</p>
+            </div>
+            <div class="table-pagination" id="latest-products-pagination" aria-label="Latest products pagination"
+                hidden>
+                <span id="latest-products-page-status" role="status" aria-live="polite"></span>
+                <div>
+                    <button class="button secondary btn" id="latest-products-previous-page" type="button"
+                        aria-label="Previous latest products page">Previous</button>
+                    <button class="button secondary btn" id="latest-products-next-page" type="button"
+                        aria-label="Next latest products page">Next</button>
+                </div>
+            </div>
+        </section>
+    </div>
+</section>
